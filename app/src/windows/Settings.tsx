@@ -42,6 +42,7 @@ import {
   addToBlocklist,
   blocklistEntry,
   hotkeyFromKey,
+  isLinux,
   providersReduce,
   settingsTarget,
   toggleCategory,
@@ -735,8 +736,9 @@ function Privacy({ settings, update }: { settings: SettingsView; update: Update 
     }
   }, [privacy.sent_log])
 
+  const linux = isLinux(settings.platform)
   const add = () => {
-    const name = blocklistEntry(typed)
+    const name = blocklistEntry(typed, linux)
     if (!name) return
     void update({ privacy: { blocklist: addToBlocklist(privacy.blocklist, name) } }).then(
       (ok) => ok && setTyped(''),
@@ -756,6 +758,7 @@ function Privacy({ settings, update }: { settings: SettingsView; update: Update 
       </label>
 
       <h2>Apps Redpen never reads</h2>
+      {settings.privacy_note && <p className="notice">{settings.privacy_note}</p>}
       <ul className="blocklist">
         {privacy.blocklist.map((name) => (
           <li key={name}>
@@ -783,11 +786,13 @@ function Privacy({ settings, update }: { settings: SettingsView; update: Update 
       >
         <input
           aria-label="Program name"
-          placeholder="Program name, for example notes.exe"
+          placeholder={
+            linux ? 'Program name, for example keepassxc' : 'Program name, for example notes.exe'
+          }
           value={typed}
           onChange={(e) => setTyped(e.target.value)}
         />{' '}
-        <button type="submit" disabled={!blocklistEntry(typed)}>
+        <button type="submit" disabled={!blocklistEntry(typed, linux)}>
           Add
         </button>
       </form>

@@ -9,6 +9,7 @@
 | Golden cases | `tests/cases/NN-slug/<case>/`, driven by `crates/redpen-cli/tests/golden.rs` through the `redpen` binary | `verify` |
 | Hygiene | `crates/redpen-cli/tests/hygiene.rs` | `verify`, CI |
 | Windows integration | `crates/redpen-os/tests/05_capture_windows.rs` with the helper window `redpen-testwin`; the popup latency check of `app/src-tauri/tests/06_hotkeys.rs` (`redpen-app --measure-popup`, release build) | CI `windows-integration` |
+| Linux integration | `crates/redpen-os/tests/07_linux.rs`: the X11 clipboard's save and restore on a real X server | CI `verify` on `ubuntu-latest`, a step after `verify` under `xvfb-run` |
 | Launch smoke | `redpen-app --smoke`: starts, builds the tray and hidden windows, waits for the UI's `ready` event, exits 0 within 20 s | CI, a step after `verify` on both runners from module 00 (`windows-integration` from module 05); Ubuntu under `xvfb-run` |
 | Gates | `scripts/gates.sh <gate>` / `scripts/gates.ps1 <gate>` | before a release, and by the maintainer when they spend money |
 | Manual | §8 | before a release |
@@ -24,6 +25,10 @@ Commands:
 - The Windows desktop tests (module 05), on purpose only, with nothing else open, since they type
   into the window in front and replace the clipboard: `REDPEN_DESKTOP_TESTS=1 cargo test -p
   redpen-os --test 05_capture_windows -- --test-threads=1`. Without the variable each one skips.
+- The Linux desktop tests (module 07), on purpose only, since they replace the clipboard:
+  `REDPEN_DESKTOP_TESTS=1 cargo test -p redpen-os --test 07_linux -- --test-threads=1` in an X11
+  session, or as CI runs them, `dbus-run-session -- xvfb-run -a` in front of the same command.
+  Without the variable each one skips.
 - A new golden case's expected file (never to turn a red test green): `UPDATE_GOLDEN=1
   GOLDEN_FILTER=<module>/<case>`, then read the diff line by line.
 - Re-record fake answers with a real provider (maintainer only, synthetic corpus only, spends
@@ -156,7 +161,7 @@ fake process name.
 
 | Job | Runner | From module | What |
 |---|---|---|---|
-| `verify` | `windows-latest`, `ubuntu-latest` | 00 | `scripts/verify`, then the launch smoke (`redpen-app --smoke`; Ubuntu under `xvfb-run`); Ubuntu installs Tauri's Linux prerequisites |
+| `verify` | `windows-latest`, `ubuntu-latest` | 00 | `scripts/verify`, then the launch smoke (`redpen-app --smoke`; Ubuntu under `xvfb-run`); Ubuntu installs Tauri's Linux prerequisites and, from module 07, runs the X11 clipboard tests under `xvfb-run` |
 | `windows-integration` | `windows-latest` | 05 | capture and clipboard tests with `redpen-testwin`; launch smoke; the popup latency check (module 06) |
 | `release` | `windows-latest`, `ubuntu-latest` | 10 | on a tag: verify, build installers, draft the release with `docs/releases/<version>.md`, publish when green |
 
@@ -171,7 +176,7 @@ corpus's construction, never from running the implementation.
 
 ## 8. Manual checklist
 
-Run on Windows 11 before each release (and the Linux X11 and Wayland lists from module 07). There is
+Run on Windows 11 before each release, then the Linux X11 and Wayland lists below. There is
 no macOS list: Redpen has no macOS build (docs/ARCHITECTURE.md ADR-0008).
 
 **Apps**: Notepad, Word, Outlook (classic and new), Teams, Slack, Chrome, Edge, Firefox, VS Code,
@@ -201,3 +206,69 @@ Local chosen the check explains what it needs and the sent log stays empty.
 drawing-object form (made again from the DIB), metafiles, enhanced metafiles, palettes,
 owner-drawn entries, the private and drawing-object format ranges, delayed-render formats whose app
 no longer renders them, and everything but the text above 64 MB.
+
+### Linux X11
+
+Run in an X11 session (`echo $XDG_SESSION_TYPE` prints `x11`) of one current desktop, GNOME on
+Xorg or KDE Plasma (X11), with the accessibility service running (the default on both).
+
+**Apps**: gedit or GNOME Text Editor, LibreOffice Writer, Firefox, Chromium, VS Code, Thunderbird,
+Slack, Kate. In each: Ctrl+Alt+R captures and Accept replaces; Undo takes the replace back; the
+clipboard holds what it held before, tried once with plain text, once with formatted text copied
+from a web page (it pastes formatted again into LibreOffice Writer), and once with a picture
+copied from an image viewer.
+
+**Refusals**: a password field in Firefox, in Chromium and in a GTK dialog (the Wi-Fi password
+prompt), each refused with "Redpen doesn't read or type into password fields.", at capture and,
+by moving the focus into the password field while a rewrite runs, at Accept (nothing is pasted
+and Copy is offered).
+
+**Blocklist names**: on a computer with each password manager of the default Linux blocklist
+installed from its own package (1Password, Bitwarden, KeePassXC, Passwords and Keys), its window
+in front is refused as `Blocklisted`, which confirms the process name (`1password`, `bitwarden`,
+`keepassxc`, `seahorse`; `cat /proc/<pid>/comm` shows it). Tried again with the Flatpak of
+KeePassXC, to record whether its name is read there.
+
+**Without the accessibility service**: start Redpen with the accessibility bus unreachable (a
+session started with `NO_AT_BRIDGE=1` and `at-spi-bus-launcher` stopped). Settings → Privacy
+shows "On Linux, Redpen can't always detect password fields. Keep your password manager in the
+blocklist."; a blocklisted app is still refused; with the service back and Settings opened again,
+the note is gone.
+
+**Focus and keys**: Accept with another window brought in front during the rewrite either brings
+the first window back and pastes there or stops with "The window you started in is no longer in
+front, so nothing was typed. Copy the text instead."; closing the window gives "The window you
+started in has closed. Copy the text instead."; holding the shortcut's keys for more than a
+second gives "Release the shortcut keys, then try again." A second keyboard layout that is not
+Latin (Russian) as the first layout: capture and Accept still work.
+
+**Settings**: the blocklist picker adds a program name as typed, with no `.exe`; a shortcut held
+by another app is refused with its message.
+
+### Linux Wayland
+
+Run in a Wayland session (`echo $XDG_SESSION_TYPE` prints `wayland`) of one desktop whose portal
+offers GlobalShortcuts: KDE Plasma 6, or GNOME 48 or later.
+
+**The shortcut**: at first start the desktop asks to confirm "Check the copied text" (or binds it
+without asking); pressing it opens the popup. Pause Redpen in the tray lets go of it and resume
+binds it again.
+
+**Copy first**: with text copied in gedit, Firefox and LibreOffice Writer, the shortcut opens the
+popup with that text checked. With an empty clipboard, or a picture on it, the popup says "On
+Wayland, copy the text first (Ctrl+C), then press the shortcut."
+
+**Accept**: after a fix and after a rewrite, Accept leaves the popup open with "On Wayland, Redpen
+can't type into other apps. The text is on your clipboard: press Ctrl+V."; Ctrl+V in the app
+pastes the result; no key reached the app before that (the text there is unchanged until the
+paste). No Undo is offered afterwards. Copy still copies.
+
+**No synthetic input**: with a password manager in front and its password copied, the shortcut
+shows the copied text only because it was copied; nothing is typed anywhere at any point.
+
+**Without the portal**: on a desktop without GlobalShortcuts (GNOME 46, or Sway without a portal
+backend for it), Settings → General says "This desktop doesn't offer global shortcuts to apps, so
+the check shortcut is off." and the rest of Settings works.
+
+**Session detection**: started from a terminal with `XDG_SESSION_TYPE=x11` set by hand inside a
+Wayland session, Redpen behaves as on X11 (through XWayland), which is the documented rule.

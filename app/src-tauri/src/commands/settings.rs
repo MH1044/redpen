@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use redpen_core::clock::Clock;
 use redpen_core::net::url_host;
+use redpen_core::platform::{PORTAL_UNAVAILABLE, Platform, privacy_note};
 use redpen_core::provider::local::is_local_url;
 use redpen_core::provider::{
     AiClient, LocalModel, PrivacyOptions, ProviderTest, ResolvedProvider, SecretString,
@@ -48,7 +49,10 @@ pub const SETTINGS_NOT_OPENED: &str = "Settings could not be opened.";
 
 /// Settings as the window receives them: every setting, whether an own key is saved (never the
 /// key), whether the file is read-only (written by a newer Redpen), and why the check shortcut
-/// is not working when the system refused it at start (another app held it).
+/// is not working when the system refused it at start (another app held it, or a Wayland
+/// desktop offers no global shortcuts). `privacy_note` is what Settings → Privacy says above
+/// the blocklist, on Linux X11 while password fields cannot be told apart; it is left out when
+/// there is nothing to say.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SettingsView {
     #[serde(flatten)]
@@ -56,6 +60,20 @@ pub struct SettingsView {
     pub own_key_saved: bool,
     pub read_only: bool,
     pub hotkey_problem: Option<String>,
+    /// The desktop Redpen runs on, so the blocklist takes program names as that desktop
+    /// writes them. Left out when the service was not told.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub platform: Option<Platform>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub privacy_note: Option<String>,
+}
+
+/// The desktop Redpen runs on, as far as Settings has something to say about it.
+#[derive(Clone)]
+struct Desktop {
+    platform: Platform,
+    /// Whether the accessibility bus answers now.
+    accessibility: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
 /// `own_key_save`'s argument. The key is moved into `secrets.json` and never sent back.
@@ -202,6 +220,7 @@ pub struct SettingsService {
     registrar: Arc<dyn HotkeyRegistrar>,
     layout: Arc<dyn KeyboardLayout>,
     ai: Option<Arc<AiClient>>,
+    desktop: Option<Desktop>,
 }
 
 impl std::fmt::Debug for SettingsService {
@@ -235,7 +254,55 @@ impl SettingsService {
             registrar,
             layout,
             ai: None,
+            desktop: None,
         }
+    }
+
+    /// The same service on the desktop `platform`, with `accessibility` answering whether the
+    /// accessibility bus can be reached (asked each time Settings is read, on Linux X11 only).
+    /// Without this the service has nothing to say about the desktop.
+    pub fn with_desktop(
+        mut self,
+        platform: Platform,
+        accessibility: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Self {
+        self.desktop = Some(Desktop {
+            platform,
+            accessibility,
+        });
+        self
+    }
+
+    /// Whether the check shortcut goes through the desktop portal (Wayland), where a refusal
+    /// means the desktop does not offer global shortcuts, not that another app holds the keys.
+    fn through_portal(&self) -> bool {
+        self.desktop
+            .as_ref()
+            .is_some_and(|d| d.platform == Platform::LinuxWayland)
+    }
+
+    /// The sentence for a refused shortcut on this desktop.
+    fn hotkey_message(&self, e: &HotkeyError) -> String {
+        if self.through_portal() && matches!(e, HotkeyError::InUse { .. }) {
+            PORTAL_UNAVAILABLE.to_string()
+        } else {
+            e.to_string()
+        }
+    }
+
+    /// A refused shortcut as `settings_update` answers it.
+    fn hotkey_error(&self, e: HotkeyError) -> CommandError {
+        let mut value = e.to_json();
+        value["message"] = Value::from(self.hotkey_message(&e));
+        CommandError(value)
+    }
+
+    /// What Settings → Privacy says above the blocklist, if anything.
+    fn privacy_note(&self) -> Option<String> {
+        let desktop = self.desktop.as_ref()?;
+        // Only X11 has the question; the bus is not asked anywhere else.
+        let reachable = desktop.platform != Platform::LinuxX11 || (desktop.accessibility)();
+        privacy_note(desktop.platform, reachable).map(str::to_string)
     }
 
     /// The same service, telling `ai` about privacy changes.
@@ -291,7 +358,9 @@ impl SettingsService {
             read_only: settings.read_only(),
             settings,
             own_key_saved,
-            hotkey_problem: self.hotkey_problem().map(|e| e.to_string()),
+            hotkey_problem: self.hotkey_problem().map(|e| self.hotkey_message(&e)),
+            platform: self.desktop.as_ref().map(|d| d.platform),
+            privacy_note: self.privacy_note(),
         }
     }
 
@@ -322,11 +391,13 @@ impl SettingsService {
         // A shortcut the system refused at start is asked for again when it is set again.
         let retry = self.problem().is_some() && patch.pointer("/hotkeys/check").is_some();
         if next.hotkeys.check != current.hotkeys.check || retry {
-            hotkeys.change(
-                &next.hotkeys.check,
-                self.registrar.as_ref(),
-                self.layout.as_ref(),
-            )?;
+            hotkeys
+                .change(
+                    &next.hotkeys.check,
+                    self.registrar.as_ref(),
+                    self.layout.as_ref(),
+                )
+                .map_err(|e| self.hotkey_error(e))?;
             next.hotkeys.check = hotkeys.check().to_string();
         }
         if next.ui.paused != hotkeys.is_paused() {
@@ -335,7 +406,7 @@ impl SettingsService {
             } else if let Err(e) = hotkeys.resume(self.registrar.as_ref()) {
                 // Stay paused: nothing is registered, and the setting says so.
                 hotkeys.pause(self.registrar.as_ref());
-                return Err(e.into());
+                return Err(self.hotkey_error(e));
             }
         }
         if let Err(e) = next.save(&self.config_dir) {
@@ -720,6 +791,114 @@ mod tests {
         fn registered(&self) -> Vec<String> {
             self.registered.lock().unwrap().clone()
         }
+    }
+
+    #[test]
+    fn the_password_note_is_shown_on_x11_without_the_accessibility_bus() {
+        let dir = tempfile::tempdir().unwrap();
+        let on = |platform: Platform, reachable: bool| {
+            let settings: SharedSettings = Arc::new(RwLock::new(Settings::default()));
+            SettingsService::new(
+                settings,
+                dir.path(),
+                Arc::new(Fake::default()),
+                Arc::new(NoAltGr),
+            )
+            .with_desktop(platform, Arc::new(move || reachable))
+            .view()
+        };
+        let view = on(Platform::LinuxX11, false);
+        assert_eq!(
+            serde_json::to_value(&view).unwrap()["platform"],
+            "linux_x11"
+        );
+        assert_eq!(
+            view.privacy_note.as_deref(),
+            Some(
+                "On Linux, Redpen can't always detect password fields. Keep your password manager in the blocklist."
+            )
+        );
+        assert_eq!(
+            serde_json::to_value(&view).unwrap()["privacy_note"],
+            json!(view.privacy_note)
+        );
+        for view in [
+            on(Platform::LinuxX11, true),
+            on(Platform::LinuxWayland, false),
+            on(Platform::Windows, false),
+            service(dir.path(), Arc::new(Fake::default())).view(),
+        ] {
+            assert_eq!(view.privacy_note, None);
+            // Left out, not null.
+            assert!(
+                serde_json::to_value(&view)
+                    .unwrap()
+                    .get("privacy_note")
+                    .is_none()
+            );
+        }
+    }
+
+    #[test]
+    fn the_accessibility_bus_is_asked_on_x11_only() {
+        let dir = tempfile::tempdir().unwrap();
+        for (platform, expected) in [
+            (Platform::LinuxX11, 1),
+            (Platform::LinuxWayland, 0),
+            (Platform::Windows, 0),
+        ] {
+            let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let counter = asked.clone();
+            let settings: SharedSettings = Arc::new(RwLock::new(Settings::default()));
+            let s = SettingsService::new(
+                settings,
+                dir.path(),
+                Arc::new(Fake::default()),
+                Arc::new(NoAltGr),
+            )
+            .with_desktop(
+                platform,
+                Arc::new(move || {
+                    counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    true
+                }),
+            );
+            let _ = s.view();
+            assert_eq!(
+                asked.load(std::sync::atomic::Ordering::SeqCst),
+                expected,
+                "{platform:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn on_wayland_a_refused_shortcut_means_the_desktop_offers_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let held = Arc::new(Held::default());
+        held.held_elsewhere
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let settings: SharedSettings = Arc::new(RwLock::new(Settings::default()));
+        let s = SettingsService::new(settings, dir.path(), held.clone(), Arc::new(NoAltGr))
+            .with_desktop(Platform::LinuxWayland, Arc::new(|| true));
+        assert!(s.start().is_err());
+        assert_eq!(
+            s.view().hotkey_problem.as_deref(),
+            Some(
+                "This desktop doesn't offer global shortcuts to apps, so the check shortcut is off."
+            )
+        );
+        // Asking for another shortcut is refused with the same sentence.
+        let err = s
+            .update(&json!({"hotkeys": {"check": "Ctrl+Alt+K"}}))
+            .unwrap_err();
+        assert_eq!(err.kind(), Some("HotkeyInUse"));
+        assert_eq!(err.0["message"], PORTAL_UNAVAILABLE);
+        assert_eq!(err.0["hotkey"], "Ctrl+Alt+K");
+        // A combination Redpen will not use keeps its own sentence.
+        let err = s.update(&json!({"hotkeys": {"check": "R"}})).unwrap_err();
+        assert_eq!(err.kind(), Some("HotkeyInvalid"));
+        assert_ne!(err.0["message"], PORTAL_UNAVAILABLE);
     }
 
     #[test]

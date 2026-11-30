@@ -28,7 +28,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::Serialize;
 
-use super::deliver::{UndoBuffer, UndoOutcome, deliver};
+use super::deliver::{Delivered, UndoBuffer, UndoOutcome, deliver};
 use super::rewrite::{Captured, capture_session};
 use crate::check::{CheckError, CheckOptions, Checker, Dialect, Finding};
 use crate::clock::{Clock, Sleeper};
@@ -460,15 +460,17 @@ impl Sessions {
 
     /// Accept: types the chosen text into the window the selection came from, after the checks
     /// of [`deliver()`] (with the blocklist and paste delay of `settings`), and remembers the
-    /// replace for Undo. The session stays open; the caller closes it.
+    /// replace for Undo. Where Redpen cannot type (Wayland) the text goes on the clipboard
+    /// instead ([`Delivered::OnClipboard`]) and nothing is remembered for Undo, since nothing
+    /// was replaced. The session stays open; the caller closes it.
     pub async fn accept(
         &self,
         id: &str,
         result_id: Option<&str>,
         settings: &Settings,
-    ) -> Result<(), SessionError> {
+    ) -> Result<Delivered, SessionError> {
         let (window, original, text) = self.chosen(id, result_id)?;
-        deliver(
+        let delivered = deliver(
             self.capture.as_ref(),
             &window,
             &text,
@@ -476,8 +478,15 @@ impl Sessions {
             self.sleeper.as_ref(),
         )
         .await?;
-        self.undo.remember(window, original, self.clock.as_ref());
-        Ok(())
+        if delivered == Delivered::Typed {
+            self.undo.remember(window, original, self.clock.as_ref());
+        }
+        Ok(delivered)
+    }
+
+    /// Whether Accept types here; false where it leaves the text on the clipboard (Wayland).
+    pub fn can_type(&self) -> bool {
+        self.capture.can_type()
     }
 
     /// Copy: puts the chosen text on the clipboard as an ordinary entry.

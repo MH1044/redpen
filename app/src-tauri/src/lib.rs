@@ -13,6 +13,9 @@
 //!   the popup, Settings and welcome windows ([`windows`]), the session and settings commands,
 //!   and the tray's Open Settings and Pause Redpen. `--measure-popup` times the shortcut's path
 //!   on Windows ([`measure`]).
+//! - Module 07: the capture of the desktop Redpen runs on ([`current_platform`]): X11 or Wayland
+//!   on Linux, where the check shortcut is bound through the desktop portal on Wayland; settings
+//!   start from the platform's defaults.
 
 pub mod commands;
 pub mod hotkeys;
@@ -35,7 +38,7 @@ use redpen_core::flow::Sessions;
 use redpen_core::net::{
     HttpRequest, HttpResponse, HttpTransport, ReqwestTransport, TransportError,
 };
-use redpen_core::platform::Capture;
+use redpen_core::platform::{Capture, Platform, detect_platform};
 use redpen_core::provider::{AiClient, PrivacyOptions};
 use redpen_core::store::{Db, Settings};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, Wry};
@@ -165,26 +168,72 @@ fn app_dirs(app: &AppHandle) -> (PathBuf, PathBuf) {
     )
 }
 
-/// The capture of this operating system: Windows (module 05); none elsewhere yet, where the
-/// shortcut says so instead of capturing ([`commands::session::CAPTURE_UNAVAILABLE`]).
+/// The desktop Redpen runs on: Windows, or Linux with X11 or Wayland, told from the session's
+/// environment.
+pub fn current_platform() -> Platform {
+    detect_platform(&redpen_os::SystemEnv)
+}
+
+/// The capture of this desktop: Windows (module 05), Linux X11 or Wayland (module 07); none
+/// on any other system, where the shortcut says so instead of capturing
+/// ([`commands::session::CAPTURE_UNAVAILABLE`]).
 pub fn system_capture() -> Arc<dyn Capture> {
     #[cfg(windows)]
     {
         Arc::new(redpen_os::WindowsCapture::new())
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        redpen_os::linux::capture_for(current_platform())
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         Arc::new(NoCapture)
     }
 }
 
-/// The capture where there is none yet. It is never reached: no session opens without a
-/// capture, and Accept, Copy and Undo need one.
-#[cfg(not(windows))]
+/// Whether the accessibility bus answers, asked when Settings opens: without it Redpen cannot
+/// tell password fields apart on Linux X11, and Settings → Privacy says so. Always true where
+/// the question does not arise.
+fn accessibility_probe() -> Arc<dyn Fn() -> bool + Send + Sync> {
+    #[cfg(target_os = "linux")]
+    {
+        Arc::new(redpen_os::linux::accessibility_reachable)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Arc::new(|| true)
+    }
+}
+
+/// What registers the check shortcut: the desktop portal on Wayland, where no app may grab a
+/// key combination itself; the global-shortcut plugin everywhere else.
+fn check_registrar(app: &AppHandle, platform: Platform) -> Arc<dyn hotkeys::HotkeyRegistrar> {
+    #[cfg(target_os = "linux")]
+    if platform == Platform::LinuxWayland {
+        let pressed = app.clone();
+        let on_press: Arc<dyn Fn() + Send + Sync> =
+            Arc::new(move || commands::session::on_check_shortcut(&pressed));
+        return Arc::new(hotkeys::PortalRegistrar::new(Box::new(move |trigger| {
+            redpen_os::linux::bind_check_shortcut(trigger, on_press.clone())
+                .map(|bound| Box::new(bound) as hotkeys::Binding)
+                .map_err(|e| e.kind().to_string())
+        })));
+    }
+    let _ = platform;
+    Arc::new(hotkeys::PluginRegistrar::new(app.clone()))
+}
+
+/// The capture where there is none. It is never reached: no session opens without a capture,
+/// and Accept, Copy and Undo need one.
+#[cfg(not(any(windows, target_os = "linux")))]
 struct NoCapture;
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 impl Capture for NoCapture {
+    fn can_type(&self) -> bool {
+        false
+    }
     fn foreground(
         &self,
     ) -> Result<redpen_core::platform::Foreground, redpen_core::platform::CaptureError> {
@@ -227,18 +276,20 @@ impl Capture for NoCapture {
     }
 }
 
-/// Builds the shared state over the production transport, with `registrar` for the hotkeys.
+/// Builds the shared state over the production transport, with `registrar` for the hotkeys and
+/// the defaults of `platform` for settings the file does not hold.
 fn app_state(
     config_dir: &Path,
     data_dir: &Path,
     registrar: Arc<dyn hotkeys::HotkeyRegistrar>,
+    platform: Platform,
 ) -> AppState {
     let transport: Arc<dyn HttpTransport> = Arc::new(production_transport());
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let sleeper: Arc<dyn Sleeper> = Arc::new(TokioSleeper);
-    let loaded = Settings::load(config_dir).unwrap_or_else(|_| {
+    let loaded = Settings::load_for_platform(config_dir, platform, None).unwrap_or_else(|_| {
         tracing::warn!("settings.json could not be read; the defaults are used");
-        Settings::default()
+        Settings::for_platform(platform, None)
     });
     let privacy = PrivacyOptions::from(&loaded.privacy);
     let settings: SharedSettings = Arc::new(RwLock::new(loaded));
@@ -280,7 +331,8 @@ fn app_state(
         registrar,
         Arc::from(hotkeys::system_layout()),
     )
-    .with_ai(ai.clone());
+    .with_ai(ai.clone())
+    .with_desktop(platform, accessibility_probe());
     let publik = PublikService::new(
         transport,
         options,
@@ -387,9 +439,10 @@ pub fn run(mode: Mode) {
         .setup(move |app| {
             let handle = app.handle().clone();
             let (config_dir, data_dir) = app_dirs(&handle);
-            let registrar = Arc::new(hotkeys::PluginRegistrar::new(handle.clone()));
+            let platform = current_platform();
+            let registrar = check_registrar(&handle, platform);
             // Managed before any window opens, so the first command a window sends finds it.
-            app.manage(app_state(&config_dir, &data_dir, registrar));
+            app.manage(app_state(&config_dir, &data_dir, registrar, platform));
             let state = app.state::<AppState>();
             let settings = state.settings.get();
 

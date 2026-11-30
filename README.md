@@ -5,7 +5,7 @@ instant local grammar checks, AI rewrites on request, and a plagiarism check wit
 and open source. Nothing you type leaves your computer unless you ask for a rewrite, or for a
 check that needs the web.
 
-**Status: pre-alpha.** On Windows, Redpen works as a tray app: select text in any app, press
+**Status: pre-alpha.** On Windows and on Linux with X11, Redpen works as a tray app: select text in any app, press
 Ctrl+Alt+R, and a popup next to the text shows Harper's findings, checked on this computer, with
 one-click fixes; Fix grammar, Clearer, Shorter, More formal, Friendlier and Custom rewrite it
 through publik API, your own key or a local model (Ollama), and show a word diff to Accept, Copy,
@@ -17,8 +17,10 @@ refuses password fields, password managers and windows running as administrator 
 is sent, and puts the clipboard back as it was. The publik API set-up is built and tested against
 a fake server; live calls wait for the project's app token. The command-line tool runs the same
 check (`redpen check`, `redpen fix-all`) and rewrite (`redpen rewrite`) on a text file, and
-`redpen chat` sends one message to your own key or a local model. On Linux the tray app starts but
-cannot read a selection yet. `docs/ROADMAP.md` lists what comes next, in order;
+`redpen chat` sends one message to your own key or a local model. On Linux with Wayland the
+desktop does not let an app read another app's selection or type into it, so there you copy the
+text first (Ctrl+C), press the shortcut, and paste the result yourself (Ctrl+V); Redpen says so
+where it applies. `docs/ROADMAP.md` lists what comes next, in order;
 `docs/PRODUCT.md` describes the finished app; `docs/HANDBOOK.md` shows what works today.
 
 ## What it replaces
@@ -153,7 +155,7 @@ tiers and asks before sending anything.
 | Path | What |
 |---|---|
 | `crates/redpen-core` | The platform-free core: checking, rewriting, plagiarism matching, providers, storage. The clock and the network are injected, so tests run with fakes |
-| `crates/redpen-os` | Reading and replacing a selection on Windows and Linux, and `redpen-testwin`, the helper window its Windows tests type into |
+| `crates/redpen-os` | Reading and replacing a selection on Windows and on Linux (X11, and the clipboard on Wayland), and `redpen-testwin`, the helper window its Windows tests type into |
 | `crates/redpen-cli` | The `redpen` command-line tool the golden tests drive, and the hygiene and recordings checks |
 | `app/` | The React and TypeScript interface; `app/src-tauri/` is the Tauri shell (tray, windows, commands) and the publik API module |
 | `prompts/` | The rewrite prompts and their answer schemas, versioned files embedded at compile time; a change is a new version |

@@ -17,7 +17,21 @@ pub const FOCUS_SETTLE: Duration = Duration::from_millis(50);
 /// How long the last replace can be undone.
 pub const UNDO_LIFETIME: Duration = Duration::from_secs(120);
 
+/// What Accept did with the text: typed it into the window, or left it on the clipboard because
+/// Redpen cannot type here (Wayland). Serialised as `"typed"` or `"on_clipboard"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Delivered {
+    Typed,
+    OnClipboard,
+}
+
 /// Types `text` into `target`, replacing its selection (Accept).
+///
+/// Where Redpen cannot send keys (`can_type()` is false, as on Wayland) it does one thing only:
+/// `text` goes on the clipboard as an ordinary entry and the answer is
+/// [`Delivered::OnClipboard`]. No window is looked at or brought to the front and no key is
+/// sent. Otherwise the answer is [`Delivered::Typed`], after the steps below.
 ///
 /// In order: `target` must still exist ([`CaptureError::WindowGone`]) and pass the refusals as
 /// far as they are known while it is behind the popup; it is brought to the front if it is not
@@ -31,10 +45,11 @@ pub async fn deliver(
     text: &str,
     s: &Settings,
     sleeper: &dyn Sleeper,
-) -> Result<(), CaptureError> {
+) -> Result<Delivered, CaptureError> {
     let result = deliver_inner(cap, target, text, s, sleeper).await;
     match &result {
-        Ok(()) => tracing::info!(bytes = text.len(), "deliver_pasted"),
+        Ok(Delivered::Typed) => tracing::info!(bytes = text.len(), "deliver_pasted"),
+        Ok(Delivered::OnClipboard) => tracing::info!(bytes = text.len(), "deliver_on_clipboard"),
         Err(e) => tracing::info!(kind = e.kind(), "deliver_stopped"),
     }
     result
@@ -46,10 +61,15 @@ async fn deliver_inner(
     text: &str,
     s: &Settings,
     sleeper: &dyn Sleeper,
-) -> Result<(), CaptureError> {
+) -> Result<Delivered, CaptureError> {
+    if !cap.can_type() {
+        cap.set_clipboard_text(text)?;
+        return Ok(Delivered::OnClipboard);
+    }
     bring_to_front(cap, target, &s.privacy.blocklist, sleeper).await?;
     let restore_delay = Duration::from_millis(s.capture.paste_restore_delay_ms.into());
-    cap.paste(text, restore_delay)
+    cap.paste(text, restore_delay)?;
+    Ok(Delivered::Typed)
 }
 
 /// Everything before the synthetic key of Accept and Undo: `target` exists, is allowed, is in
@@ -228,9 +248,10 @@ mod tests {
         let sleeper = FakeSleeper::new();
         let mut s = Settings::default();
         s.capture.paste_restore_delay_ms = 300;
-        deliver(&fake, &target().window, "world", &s, &sleeper)
+        let delivered = deliver(&fake, &target().window, "world", &s, &sleeper)
             .await
             .unwrap();
+        assert_eq!(delivered, Delivered::Typed);
         assert_eq!(
             fake.call_names(),
             [
@@ -267,6 +288,33 @@ mod tests {
         .unwrap();
         assert_eq!(fake.count("focus"), 0);
         assert_eq!(fake.count("paste"), 1);
+    }
+
+    #[tokio::test]
+    async fn where_redpen_cannot_type_the_text_goes_on_the_clipboard() {
+        let fake = desktop();
+        fake.set_can_type(false);
+        // Even a password field in front changes nothing: no window is looked at.
+        fake.update_window(&target().window, |w| w.is_password = true);
+        let sleeper = FakeSleeper::new();
+        let s = Settings::default();
+        let delivered = deliver(&fake, &target().window, "world", &s, &sleeper).await;
+        assert_eq!(delivered, Ok(Delivered::OnClipboard));
+        assert_eq!(
+            fake.calls(),
+            vec![CaptureCall::SetClipboardText("world".into())]
+        );
+        assert_eq!(fake.clipboard().as_deref(), Some("world"));
+        assert!(fake.typed().is_empty());
+        assert!(sleeper.sleeps().is_empty());
+
+        let busy = desktop();
+        busy.set_can_type(false);
+        busy.script_set_clipboard_text(Err(CaptureError::ClipboardBusy));
+        assert_eq!(
+            deliver(&busy, &target().window, "x", &s, &sleeper).await,
+            Err(CaptureError::ClipboardBusy)
+        );
     }
 
     #[tokio::test]
@@ -436,6 +484,10 @@ mod tests {
         assert_eq!(
             serde_json::to_value(UndoOutcome::OnClipboard).unwrap(),
             serde_json::json!("on_clipboard")
+        );
+        assert_eq!(
+            serde_json::to_value([Delivered::Typed, Delivered::OnClipboard]).unwrap(),
+            serde_json::json!(["typed", "on_clipboard"])
         );
     }
 }

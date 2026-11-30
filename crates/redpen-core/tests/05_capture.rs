@@ -350,6 +350,10 @@ impl Desk {
 }
 
 impl Capture for Desk {
+    fn can_type(&self) -> bool {
+        true
+    }
+
     fn foreground(&self) -> Result<Foreground, CaptureError> {
         let mut s = self.lock();
         s.calls.push(Call::Foreground);

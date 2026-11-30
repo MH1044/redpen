@@ -16,6 +16,10 @@
 //! [`Hotkeys::change`] registers the new combination before letting go of the old one, so a
 //! refused change leaves the old one working. [`Hotkeys::pause`] (Pause Redpen in the tray)
 //! unregisters every hotkey and [`Hotkeys::resume`] registers the same set again.
+//!
+//! On Wayland no app may grab a key combination itself: [`PortalRegistrar`] binds the shortcut
+//! through the desktop portal instead (docs/modules/07-capture-linux.md), and a desktop that
+//! does not offer that is reported with its own sentence.
 
 use std::fmt;
 use std::sync::Mutex;
@@ -413,6 +417,55 @@ pub fn system_layout() -> Box<dyn KeyboardLayout> {
     }
 }
 
+/// A shortcut as bound with the desktop. Dropping it lets go of the shortcut.
+pub type Binding = Box<dyn std::any::Any + Send>;
+
+/// Binds the check shortcut with the desktop, given the combination Redpen would like in the
+/// portal's spelling (`CTRL+ALT+r`), when it has one. `Err` when the desktop does not offer
+/// global shortcuts to apps.
+pub type Binder = Box<dyn Fn(Option<String>) -> Result<Binding, String> + Send + Sync>;
+
+/// The registrar of a Wayland desktop: each combination is bound through the desktop portal's
+/// GlobalShortcuts interface and kept here until it is let go of. The combination is only what
+/// Redpen would like; the desktop, or the user in its dialog, decides which keys it is.
+pub struct PortalRegistrar {
+    bind: Binder,
+    bound: Mutex<Vec<(String, Binding)>>,
+}
+
+impl PortalRegistrar {
+    pub fn new(bind: Binder) -> Self {
+        Self {
+            bind,
+            bound: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn list(&self) -> std::sync::MutexGuard<'_, Vec<(String, Binding)>> {
+        self.bound.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+impl HotkeyRegistrar for PortalRegistrar {
+    fn register(&self, hotkey: &str) -> Result<(), String> {
+        let mut bound = self.list();
+        if bound.iter().any(|(name, _)| name == hotkey) {
+            return Ok(());
+        }
+        let binding = (self.bind)(redpen_core::platform::portal_trigger(hotkey))?;
+        bound.push((hotkey.to_string(), binding));
+        Ok(())
+    }
+
+    fn unregister(&self, hotkey: &str) {
+        self.list().retain(|(name, _)| name != hotkey);
+    }
+
+    fn registered(&self) -> Vec<String> {
+        self.list().iter().map(|(name, _)| name.clone()).collect()
+    }
+}
+
 /// The production registrar: `tauri-plugin-global-shortcut`, with the set registered through it
 /// kept here (the plugin cannot list them).
 pub struct PluginRegistrar<R: tauri::Runtime> {
@@ -519,6 +572,7 @@ impl<R: tauri::Runtime> HotkeyRegistrar for PluginRegistrar<R> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
 
     /// Refuses the combinations it is told to; remembers what is registered.
     #[derive(Default)]
@@ -611,6 +665,81 @@ mod tests {
                 "message": "Use Ctrl, Alt or the Windows key, with Shift if you like, and one letter, digit or F1 to F24.",
                 "hotkey": "Shift+R"})
         );
+    }
+
+    /// A desktop portal that records what it was asked to bind and what was let go of.
+    #[derive(Default)]
+    struct Portal {
+        asked: Mutex<Vec<Option<String>>>,
+        released: Arc<Mutex<Vec<String>>>,
+        refuse: bool,
+    }
+
+    /// Notes its name when dropped, as a real binding lets go of its shortcut.
+    struct Bound(String, Arc<Mutex<Vec<String>>>);
+
+    impl Drop for Bound {
+        fn drop(&mut self) {
+            self.1.lock().unwrap().push(self.0.clone());
+        }
+    }
+
+    fn portal_registrar(portal: Arc<Portal>) -> PortalRegistrar {
+        PortalRegistrar::new(Box::new(move |trigger| {
+            portal.asked.lock().unwrap().push(trigger.clone());
+            if portal.refuse {
+                return Err("System".into());
+            }
+            let name = trigger.unwrap_or_default();
+            Ok(Box::new(Bound(name, portal.released.clone())) as Binding)
+        }))
+    }
+
+    #[test]
+    fn the_portal_registrar_binds_once_and_lets_go_on_unregister() {
+        let portal = Arc::new(Portal::default());
+        let registrar = portal_registrar(portal.clone());
+        registrar.register("Ctrl+Alt+R").unwrap();
+        // Asked for again while bound: nothing more is asked of the desktop.
+        registrar.register("Ctrl+Alt+R").unwrap();
+        assert_eq!(
+            *portal.asked.lock().unwrap(),
+            vec![Some("CTRL+ALT+r".to_string())]
+        );
+        assert_eq!(registrar.registered(), ["Ctrl+Alt+R"]);
+        assert!(portal.released.lock().unwrap().is_empty());
+        registrar.unregister("Ctrl+Alt+R");
+        assert!(registrar.registered().is_empty());
+        assert_eq!(*portal.released.lock().unwrap(), ["CTRL+ALT+r"]);
+        // A key the portal has no spelling for is bound without a wish.
+        registrar.register("Ctrl+Alt+Space").unwrap();
+        assert_eq!(portal.asked.lock().unwrap().last(), Some(&None));
+    }
+
+    #[test]
+    fn a_change_on_the_portal_binds_the_new_shortcut_before_letting_go_of_the_old() {
+        let portal = Arc::new(Portal::default());
+        let registrar = portal_registrar(portal.clone());
+        let mut keys = Hotkeys::new(DEFAULT_CHECK);
+        keys.start(&registrar, false).unwrap();
+        keys.change("Ctrl+Shift+K", &registrar, &NoAltGr).unwrap();
+        assert_eq!(registrar.registered(), ["Ctrl+Shift+K"]);
+        assert_eq!(*portal.released.lock().unwrap(), ["CTRL+ALT+r"]);
+        keys.pause(&registrar);
+        assert!(registrar.registered().is_empty());
+    }
+
+    #[test]
+    fn a_desktop_without_the_portal_refuses_the_shortcut() {
+        let portal = Arc::new(Portal {
+            refuse: true,
+            ..Portal::default()
+        });
+        let registrar = portal_registrar(portal);
+        assert!(registrar.register("Ctrl+Alt+R").is_err());
+        assert!(registrar.registered().is_empty());
+        let mut keys = Hotkeys::new(DEFAULT_CHECK);
+        assert!(keys.start(&registrar, false).is_err());
     }
 
     #[test]

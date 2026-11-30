@@ -117,6 +117,10 @@ impl Capture for WindowsCapture {
     fn set_clipboard_text(&self, text: &str) -> Result<(), CaptureError> {
         clipboard::set_text(text, clipboard::Entry::Normal)
     }
+
+    fn can_type(&self) -> bool {
+        true
+    }
 }
 
 /// Polls the clipboard every [`COPY_POLL`] until its sequence number moves away from `before`

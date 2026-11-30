@@ -9,6 +9,7 @@ import {
   addToBlocklist,
   blocklistEntry,
   hotkeyFromKey,
+  isLinux,
   providersReduce,
   settingsTarget,
   toggleCategory,
@@ -129,6 +130,17 @@ describe('the lists Settings edits', () => {
     expect(blocklistEntry('C:\\Tools\\notes.exe')).toBeNull()
     expect(addToBlocklist(['keepass.exe'], 'KeePass.exe')).toEqual(['keepass.exe'])
     expect(addToBlocklist(['keepass.exe'], 'notes.exe')).toEqual(['keepass.exe', 'notes.exe'])
+  })
+
+  it('keeps a program name as typed on Linux, where names have no extension', () => {
+    expect(blocklistEntry(' keepassxc ', true)).toBe('keepassxc')
+    expect(blocklistEntry('gnome-keyring-d', true)).toBe('gnome-keyring-d')
+    expect(blocklistEntry('', true)).toBeNull()
+    expect(blocklistEntry('/usr/bin/keepassxc', true)).toBeNull()
+    expect(isLinux('linux_x11')).toBe(true)
+    expect(isLinux('linux_wayland')).toBe(true)
+    expect(isLinux('windows')).toBe(false)
+    expect(isLinux(undefined)).toBe(false)
   })
 
   it('names the account button by the claim state, as a link kind', () => {

@@ -60,6 +60,15 @@ windows = { version = "0.62", features = [
   "Win32_UI_Shell",
   "Win32_System_Console",
 ] }
+# Capture on Linux (module 07). Only redpen-os uses these, and only on Linux: X11 requests with
+# XTest for Ctrl+C, Ctrl+V and Ctrl+Z and XFixes to see a copy happen; the clipboard with text,
+# HTML and images; AT-SPI for password fields; the desktop portal's GlobalShortcuts interface for
+# the check shortcut on Wayland, and the stream of its presses.
+x11rb = { version = "0.14", features = ["xtest", "xfixes"] }
+arboard = "3.7"
+atspi = { version = "0.30", features = ["zbus"] }
+ashpd = { version = "0.14", default-features = false, features = ["tokio", "global_shortcuts"] }
+futures-util = { version = "0.3", default-features = false }
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-build = { version = "2", features = [] }
 # The check shortcut, registered with the operating system from Rust only (module 06).

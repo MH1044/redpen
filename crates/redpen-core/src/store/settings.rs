@@ -8,11 +8,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::check::{Category, Dialect, dialect_from_locale};
+use crate::platform::env::{Platform, default_blocklist, default_hotkeys};
 
 /// The settings version this Redpen reads and writes.
 pub const SETTINGS_VERSION: u32 = 1;
 
-/// The processes the capture refuses by default (password managers).
+/// The processes the capture refuses by default (password managers), as Windows names them.
+/// Linux has its own list ([`crate::platform::default_blocklist`]).
 pub const DEFAULT_BLOCKLIST: [&str; 8] = [
     "1password.exe",
     "bitwarden.exe",
@@ -89,6 +91,15 @@ impl Settings {
         s
     }
 
+    /// As [`Settings::for_locale`], with the hotkeys and the blocklist of the platform: the
+    /// password managers are named differently on Windows and on Linux.
+    pub fn for_platform(p: Platform, locale: Option<&str>) -> Self {
+        let mut s = Self::for_locale(locale);
+        s.hotkeys = default_hotkeys(p);
+        s.privacy.blocklist = default_blocklist(p);
+        s
+    }
+
     /// Reads `<config_dir>/settings.json`; a missing file gives the defaults (American English),
     /// and is not written until [`Settings::save`].
     pub fn load(config_dir: &Path) -> Result<Self, SettingsError> {
@@ -98,11 +109,35 @@ impl Settings {
     /// As [`Settings::load`], with a missing file giving the defaults for `locale`. A file with
     /// a newer `version` loads read-only, its known fields read as well as they can be.
     pub fn load_for_locale(config_dir: &Path, locale: Option<&str>) -> Result<Self, SettingsError> {
+        Self::load_with(config_dir, None, locale)
+    }
+
+    /// As [`Settings::load_for_locale`], with the defaults of the platform
+    /// ([`Settings::for_platform`]): a missing file gives them, and a file that has no
+    /// `privacy.blocklist` (or no `hotkeys.check`) gets the platform's. The app loads its
+    /// settings with this.
+    pub fn load_for_platform(
+        config_dir: &Path,
+        p: Platform,
+        locale: Option<&str>,
+    ) -> Result<Self, SettingsError> {
+        Self::load_with(config_dir, Some(p), locale)
+    }
+
+    fn load_with(
+        config_dir: &Path,
+        platform: Option<Platform>,
+        locale: Option<&str>,
+    ) -> Result<Self, SettingsError> {
+        let defaults = || match platform {
+            Some(p) => Self::for_platform(p, locale),
+            None => Self::for_locale(locale),
+        };
         let path = config_dir.join(Self::FILE);
         let text = match std::fs::read_to_string(&path) {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(Self::for_locale(locale));
+                return Ok(defaults());
             }
             Err(e) => return Err(SettingsError::Io(e.kind().to_string())),
         };
@@ -118,9 +153,20 @@ impl Settings {
             .and_then(Value::as_u64)
             .is_some_and(|v| v > u64::from(SETTINGS_VERSION));
         let mut settings = match serde_json::from_value::<Settings>(raw.clone()) {
-            Ok(s) => s,
+            Ok(mut s) => {
+                // What the file leaves out is the platform's default, not Windows'.
+                if let Some(p) = platform {
+                    if raw.pointer("/privacy/blocklist").is_none() {
+                        s.privacy.blocklist = default_blocklist(p);
+                    }
+                    if raw.pointer("/hotkeys/check").is_none() {
+                        s.hotkeys = default_hotkeys(p);
+                    }
+                }
+                s
+            }
             // A newer schema may have changed a field's type; read-only, the defaults will do.
-            Err(_) if newer => Self::for_locale(locale),
+            Err(_) if newer => defaults(),
             Err(e) => return Err(SettingsError::Invalid(e.to_string())),
         };
         settings.read_only = newer;
@@ -472,6 +518,65 @@ mod tests {
         let s = Settings::load(dir.path()).unwrap();
         assert!(s.read_only());
         assert!(s.privacy.sent_log);
+    }
+
+    #[test]
+    fn each_platform_starts_from_its_own_defaults() {
+        let windows = Settings::for_platform(Platform::Windows, Some("en-GB"));
+        assert_eq!(windows, Settings::for_locale(Some("en-GB")));
+        for p in [Platform::LinuxX11, Platform::LinuxWayland] {
+            let linux = Settings::for_platform(p, Some("en-GB"));
+            assert_eq!(
+                linux.privacy.blocklist,
+                ["1password", "bitwarden", "keepassxc", "seahorse"]
+            );
+            assert_eq!(linux.hotkeys.check, "Ctrl+Alt+R");
+            assert_eq!(linux.check.dialect, Dialect::British);
+            // Nothing else differs.
+            let mut same = linux.clone();
+            same.privacy.blocklist = windows.privacy.blocklist.clone();
+            assert_eq!(same, windows);
+        }
+        // The plain defaults are as they were.
+        assert_eq!(
+            Settings::default().privacy.blocklist,
+            DEFAULT_BLOCKLIST.map(String::from)
+        );
+    }
+
+    #[test]
+    fn loading_for_a_platform_fills_in_what_the_file_leaves_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let linux = ["1password", "bitwarden", "keepassxc", "seahorse"];
+        // No file: the platform's defaults.
+        let s = Settings::load_for_platform(dir.path(), Platform::LinuxX11, Some("en-AU")).unwrap();
+        assert_eq!(s.privacy.blocklist, linux);
+        assert_eq!(s.check.dialect, Dialect::Australian);
+        // A file without a blocklist: the platform's list, the file's other fields.
+        std::fs::write(
+            dir.path().join("settings.json"),
+            r#"{"privacy": {"sent_log": true}}"#,
+        )
+        .unwrap();
+        let s = Settings::load_for_platform(dir.path(), Platform::LinuxWayland, None).unwrap();
+        assert_eq!(s.privacy.blocklist, linux);
+        assert!(s.privacy.sent_log);
+        let s = Settings::load_for_platform(dir.path(), Platform::Windows, None).unwrap();
+        assert_eq!(s.privacy.blocklist, DEFAULT_BLOCKLIST.map(String::from));
+        // Without a platform the file is read as before.
+        assert_eq!(
+            Settings::load(dir.path()).unwrap().privacy.blocklist,
+            DEFAULT_BLOCKLIST.map(String::from)
+        );
+        // A blocklist in the file is the user's, even an empty one.
+        std::fs::write(
+            dir.path().join("settings.json"),
+            r#"{"privacy": {"blocklist": []}, "hotkeys": {"check": "Ctrl+Alt+K"}}"#,
+        )
+        .unwrap();
+        let s = Settings::load_for_platform(dir.path(), Platform::LinuxX11, None).unwrap();
+        assert!(s.privacy.blocklist.is_empty());
+        assert_eq!(s.hotkeys.check, "Ctrl+Alt+K");
     }
 
     #[test]

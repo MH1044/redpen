@@ -20,7 +20,7 @@ Every licence is verified at the module that adds the dependency and recorded in
 | Validation, language | `jsonschema`, `whatlang` | MIT (04) | every AI answer checked; language keeping |
 | Storage | `rusqlite` with bundled SQLite | MIT; public domain (02) | answer cache, usage, sent log |
 | Windows APIs | `windows` crate: UI Automation, SendInput, clipboard, tokens | MIT OR Apache-2.0 (05) | secure-field checks and the clipboard route |
-| Linux | `x11rb`, `arboard`, an AT-SPI crate, a desktop-portal crate | MIT OR Apache-2.0 for the first two; the others verified at 07 | capture on Linux |
+| Linux | `x11rb` (XTest, XFixes), `arboard`, `atspi`, `ashpd` | MIT OR Apache-2.0; Apache-2.0 OR MIT for `atspi`; MIT for `ashpd` (07) | capture on X11, password fields through AT-SPI, the check shortcut through the desktop portal on Wayland |
 | Start with the OS | `tauri-plugin-autostart` | MIT OR Apache-2.0 (10) | opt-in autostart |
 | Licence gate | `cargo-deny` | MIT OR Apache-2.0 (00) | fails on GPL, AGPL, SSPL, BUSL |
 
@@ -50,10 +50,12 @@ crates/
                               search.rs: SearchProvider, the Brave client (09)
     src/net/                  HttpTransport, HttpRequest/Response, FakeTransport, recordings
     src/flow/                 rewrite, deliver, plagiarism (coordination over traits)
-    src/platform/             Capture trait and its fake
+    src/platform/             Capture trait and its fake; env.rs (Platform, per-platform defaults),
+                              linux.rs (the facts of the window in front, the Linux messages)
     src/store/                settings.json, dictionary.json, secrets.json, redpen.db
     src/clock.rs              Clock and Sleeper traits
-  redpen-os/                  Capture implementations: windows.rs, linux/ (no macOS build)
+  redpen-os/                  Capture implementations: windows/, linux/ (x11.rs, atspi.rs,
+                              wayland.rs); SystemEnv (no macOS build)
   redpen-cli/                 binary `redpen`; tests/golden.rs, tests/hygiene.rs
 app/
   package.json, vite.config.ts, index.html
@@ -145,6 +147,8 @@ Canadian, en-IN Indian, anything else American). `chat` is `null` until the user
 `own_key` | `local`. `search` is `null` until the user chooses; values `publik` | `own_key` (module
 09). `citation_style` is `apa7` | `mla9` | `chicago18`. `own_key` fields are empty strings by default;
 the example shows them filled.
+The `blocklist` shown is the Windows default; on Linux it is `["1password", "bitwarden",
+"keepassxc", "seahorse"]`, the names `/proc/<pid>/comm` holds (module 07).
 Unknown fields are kept on rewrite; a newer `version` opens read-only with "Settings were written
 by a newer Redpen."
 
@@ -217,7 +221,7 @@ Tauri commands (`app/src/ipc.ts` wraps each; errors are serialised `{kind, messa
 | `session_get` | `session_id` | `Session {id, text, findings, dialect, english}` | `SessionGone` |
 | `apply_fix` | `session_id, finding_id, suggestion_index` | `Session` | `SessionGone`, `StaleFinding`, `NoSuchSuggestion` |
 | `rewrite` | `session_id, action, instruction?, style?, variant?` | `RewriteOutcome {result_id, text, diff[], warnings[], accept_default, unchanged, provider_line, charge_micros?}` | `RewriteError` (module 04), `AiError` |
-| `accept` | `session_id, result_id?` | `()` | `CaptureError` (§8) |
+| `accept` | `session_id, result_id?` | `{delivered: "typed" \| "on_clipboard", message?}` (on the clipboard where Redpen cannot type: Wayland) | `CaptureError` (§8) |
 | `copy_result` | `session_id, result_id?` | `()` | `ClipboardBusy` |
 | `undo_last_replace` | none | `"undone" \| "on_clipboard"` | `NothingToUndo` |
 | `close_session` | `session_id` | `()` | none |
@@ -233,7 +237,7 @@ Tauri commands (`app/src/ipc.ts` wraps each; errors are serialised `{kind, messa
 | `local_models` | none | `[{name, parameter_size}]` | `LocalNotRunning` |
 | `dictionary_list` / `dictionary_add` / `dictionary_remove` (module 08) | none / `term` / `term` | `[Entry]` | `Invalid` |
 | `dictionary_import` / `dictionary_export` (module 08) | `text` / none | `{added, skipped}` / `text` | `Invalid` |
-| `settings_get` / `settings_update` | none / `patch` | `Settings` | `HotkeyInUse {hotkey}`, `HotkeyInvalid`, `Invalid {field}` |
+| `settings_get` / `settings_update` | none / `patch` | `Settings` (`settings_get` adds `own_key_saved`, `read_only`, `hotkey_problem`, `platform` and, when there is one, `privacy_note`) | `HotkeyInUse {hotkey}`, `HotkeyInvalid`, `Invalid {field}` |
 | `usage_month` | none | `{total_micros, calls, by_feature[]}` | none |
 | `sent_log_list` / `sent_log_clear` / `cache_clear` | none | `[SentEntry]` / `()` / `()` | none |
 | `app_pause` | `paused` | `()` | none |
@@ -305,6 +309,8 @@ errors, shared by capture and Accept:
 | `KeysHeld` | "Release the shortcut keys, then try again." |
 | `FocusChanged` | "The window you started in is no longer in front, so nothing was typed. Copy the text instead." |
 | `WindowGone` | "The window you started in has closed. Copy the text instead." |
+| `CopyFirst` | "On Wayland, copy the text first (Ctrl+C), then press the shortcut." |
+| `System {code}` | "The desktop refused the request ({code})." with one of Redpen's own words: `x11`, `xtest`, `clipboard`, `portal`, `wayland` |
 
 **Logging** (`tracing`, local file, seven days): event names, durations, sizes in bytes, error
 kinds and HTTP status codes. Never document text, keys, balances, window titles, process names or
@@ -351,8 +357,9 @@ Module 00 writes these ADRs in `docs/adr/`.
 - **Windows 10 (1809) and 11, x64**: primary. WebView2 (preinstalled on 11; the installer
   bootstraps it on 10). CI `windows-latest`. Modules 05 and 06 target it first.
 - **macOS**: not built (ADR-0008).
-- **Linux X11** (module 07): clipboard route through XTest. **Wayland**: global shortcuts depend on
-  the desktop portal and there is no synthetic input; Redpen puts the text on the clipboard and says
+- **Linux X11** (module 07): clipboard route through XTest, password fields through AT-SPI.
+  **Wayland**: global shortcuts depend on the desktop portal and there is no synthetic input;
+  Redpen checks the text the user copied, puts the result on the clipboard and says
   "On Wayland, Redpen can't type into other apps. The text is on your clipboard: press Ctrl+V."
 - **AltGr**: on many European layouts Ctrl+Alt+letter types a character (Polish Ctrl+Alt+C is ć,
   German Ctrl+Alt+E is €). The defaults avoid those letters; Settings rejects a hotkey that the

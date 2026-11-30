@@ -258,9 +258,18 @@ export function rewrite(args: RewriteArgs): Promise<RewriteOutcome> {
   return invoke<RewriteOutcome>('rewrite', { ...args })
 }
 
-/** Types the result (or, without one, the session's text) into the window it came from. */
-export function accept(sessionId: string, resultId?: string): Promise<void> {
-  return invoke<void>('accept', withResult(sessionId, resultId))
+/**
+ * What Accept did: typed the text, or, where Redpen cannot type into other apps (Wayland), left
+ * it on the clipboard, with the sentence that says so.
+ */
+export type AcceptOutcome = { delivered: 'typed' | 'on_clipboard'; message?: string }
+
+/**
+ * Types the result (or, without one, the session's text) into the window it came from, or puts
+ * it on the clipboard where Redpen cannot type.
+ */
+export function accept(sessionId: string, resultId?: string): Promise<AcceptOutcome> {
+  return invoke<AcceptOutcome>('accept', withResult(sessionId, resultId))
 }
 
 /** Puts the result (or, without one, the session's text) on the clipboard. */
@@ -312,14 +321,21 @@ export interface Settings {
   ui: { start_with_os: boolean; update_check: boolean; paused: boolean; welcomed: boolean }
 }
 
+/** The desktop Redpen runs on. */
+export type Platform = 'windows' | 'linux_x11' | 'linux_wayland'
+
 /**
  * What `settings_get` returns: the settings, whether an own key is saved (never the key), whether
- * the file is read-only, and why the check shortcut does nothing when the system refused it.
+ * the file is read-only, why the check shortcut does nothing when the system refused it, the
+ * desktop Redpen runs on, and what Privacy says above the blocklist when Redpen cannot always
+ * tell password fields apart (Linux).
  */
 export type SettingsView = Settings & {
   own_key_saved?: boolean
   read_only?: boolean
   hotkey_problem?: string | null
+  platform?: Platform
+  privacy_note?: string
 }
 
 /** A partial `settings.json`, any depth. */

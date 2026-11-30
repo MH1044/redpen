@@ -125,6 +125,29 @@ describe('the popup', () => {
     await screen.findByText('Copied.')
   })
 
+  it('where Accept leaves the text on the clipboard, the result stays with the sentence', async () => {
+    const message =
+      "On Wayland, Redpen can't type into other apps. The text is on your clipboard: press Ctrl+V."
+    fake.answers.rewrite = () => OUTCOME
+    fake.answers.accept = () => ({ delivered: 'on_clipboard', message })
+    await open({ session_id: 's1' })
+    fireEvent.click(await screen.findByRole('button', { name: /Clearer/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Accept' }))
+    await screen.findByText(message)
+    expect(callsTo('accept')).toEqual([{ session_id: 's1', result_id: 'r1' }])
+    // The text is still there to read or copy again.
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy()
+  })
+
+  it('after an Accept that typed, the popup has nothing left to show', async () => {
+    fake.answers.rewrite = () => OUTCOME
+    fake.answers.accept = () => ({ delivered: 'typed' })
+    await open({ session_id: 's1' })
+    fireEvent.click(await screen.findByRole('button', { name: /Clearer/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Accept' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull())
+  })
+
   it('an error whose cure is in Settings opens Settings → Providers there', async () => {
     fake.answers.rewrite = () =>
       Promise.reject({

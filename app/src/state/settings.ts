@@ -71,11 +71,20 @@ export function toggleCategory(
   return CATEGORIES.map((c) => c.id).filter((c) => next.has(c))
 }
 
-/** A program name for the blocklist: trimmed, `.exe` added on Windows-style names without one. */
-export function blocklistEntry(typed: string): string | null {
+/**
+ * A program name for the blocklist: trimmed, and on Windows `.exe` added to a name without an
+ * extension. On Linux (`linux` true) a program's name has none, so it is kept as typed.
+ */
+export function blocklistEntry(typed: string, linux = false): string | null {
   const name = typed.trim()
   if (!name || /[\\/]/.test(name)) return null
+  if (linux) return name
   return /\.[a-z0-9]+$/i.test(name) ? name : `${name}.exe`
+}
+
+/** Whether `platform` (from `settings_get`) is a Linux desktop. */
+export function isLinux(platform: string | undefined): boolean {
+  return platform === 'linux_x11' || platform === 'linux_wayland'
 }
 
 /** `list` with `name` added once (names compare without regard to case). */

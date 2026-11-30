@@ -133,8 +133,10 @@ mod api {
         session_id: &str,
         result_id: Option<&str>,
     ) -> Result<(), Value> {
+        // What Accept did with the text (typed, or left on the clipboard) is module 07's to test.
         s.accept(session_id, result_id, settings)
             .await
+            .map(|_| ())
             .map_err(|e| json(&e))
     }
 

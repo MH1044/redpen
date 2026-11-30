@@ -1,6 +1,7 @@
 # CI (docs/TESTING.md §6): the full check on Windows and Linux for every push to main and every
-# pull request, then the launch smoke; and the capture tests and the popup's latency on a real
-# Windows desktop (windows-integration, modules 05 and 06). The release jobs arrive with module 10.
+# pull request, then the X11 clipboard tests on Linux (module 07) and the launch smoke; and the
+# capture tests and the popup's latency on a real Windows desktop (windows-integration, modules
+# 05 and 06). The release jobs arrive with module 10.
 
 name: CI
 
@@ -59,6 +60,15 @@ jobs:
       - name: verify
         shell: bash
         run: sh scripts/verify.sh
+
+      # The X11 clipboard on a real X server (docs/modules/07-capture-linux.md): text and HTML
+      # are the same after a save and restore cycle. The tests replace the clipboard, so they run
+      # only here, with REDPEN_DESKTOP_TESTS set, one at a time.
+      - name: X11 clipboard tests (Linux)
+        if: runner.os == 'Linux'
+        env:
+          REDPEN_DESKTOP_TESTS: '1'
+        run: dbus-run-session -- xvfb-run -a cargo test -p redpen-os --test 07_linux -- --test-threads=1
 
       # The launch smoke (docs/TESTING.md §1): the tray app starts, the hidden interface window
       # reports ready, and the app exits 0 within 20 seconds.

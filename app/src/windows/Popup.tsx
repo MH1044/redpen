@@ -97,8 +97,13 @@ export default function Popup() {
       }
       case 'accept':
         try {
-          await accept(effect.args.session_id, effect.args.result_id)
-          show(null)
+          const outcome = await accept(effect.args.session_id, effect.args.result_id)
+          if (outcome?.delivered === 'on_clipboard') {
+            // Redpen cannot type here (Wayland): the text stays open, with what to do next.
+            setNotice(outcome.message ?? COPIED)
+          } else {
+            show(null)
+          }
           return null
         } catch (e) {
           return { type: 'command-failed', error: asCommandError(e) }

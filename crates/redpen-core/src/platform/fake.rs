@@ -64,6 +64,7 @@ struct State {
     sequence: u32,
     selection: Option<String>,
     modifiers: VecDeque<bool>,
+    cannot_type: bool,
     typed: Vec<(WindowRef, String)>,
     undone: Vec<WindowRef>,
     foreground_script: VecDeque<Result<Foreground, CaptureError>>,
@@ -215,6 +216,12 @@ impl FakeCapture {
         s.front
             .and_then(|id| s.windows.get(&id))
             .map(|w| w.info.window)
+    }
+
+    /// What `can_type` answers from now on: true until this is called with false (a Wayland
+    /// desktop).
+    pub fn set_can_type(&self, can: bool) {
+        self.state().cannot_type = !can;
     }
 
     /// Keeps a modifier key down for the next `polls` calls of `modifiers_down`.
@@ -421,6 +428,11 @@ impl Capture for FakeCapture {
         s.sequence += 1;
         Ok(())
     }
+
+    /// A plain question, not recorded among the calls.
+    fn can_type(&self) -> bool {
+        !self.state().cannot_type
+    }
 }
 
 #[cfg(test)]
@@ -528,6 +540,17 @@ mod tests {
         // A handle reused by another process is a different window.
         let reused = WindowRef { id: 1, pid: 99 };
         assert_eq!(fake.inspect(&reused), Ok(None));
+    }
+
+    #[test]
+    fn can_type_is_a_question_and_leaves_no_call() {
+        let fake = FakeCapture::new();
+        assert!(fake.can_type());
+        fake.set_can_type(false);
+        assert!(!fake.can_type());
+        fake.set_can_type(true);
+        assert!(fake.can_type());
+        assert!(fake.calls().is_empty());
     }
 
     #[test]

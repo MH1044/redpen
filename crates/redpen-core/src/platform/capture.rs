@@ -89,6 +89,11 @@ pub trait Capture: Send + Sync {
 
     /// Puts `text` on the clipboard as an ordinary entry (Copy, which the user asked for).
     fn set_clipboard_text(&self, text: &str) -> Result<(), CaptureError>;
+
+    /// Whether Redpen can send keys to other apps here. False on Wayland, where the selection
+    /// is whatever the user copied and Accept leaves the result on the clipboard
+    /// ([`crate::flow::deliver()`]).
+    fn can_type(&self) -> bool;
 }
 
 /// Why capture, Accept, Copy or Undo stopped. `Display` is the message the interface shows; the
@@ -125,12 +130,26 @@ pub enum CaptureError {
     /// in decimal, or an `HRESULT` in hexadecimal), never the system's own text.
     #[error("Windows refused the request (code {0}).")]
     Os(String),
+    /// The check shortcut on Wayland with no text on the clipboard: Redpen reads only what the
+    /// user copied there.
+    #[error("{}", super::linux::WAYLAND_COPY_FIRST)]
+    CopyFirst,
+    /// A Linux desktop refused a call. The field is one of Redpen's own short words for the
+    /// part that refused (`x11`, `xtest`, `clipboard`, `portal`, `wayland`), never the system's
+    /// own text.
+    #[error("The desktop refused the request ({0}).")]
+    System(String),
 }
 
 impl CaptureError {
     /// An [`CaptureError::Os`] for a numeric code.
     pub fn os(code: impl std::fmt::Display) -> Self {
         CaptureError::Os(code.to_string())
+    }
+
+    /// A [`CaptureError::System`] for one of Redpen's short words.
+    pub fn system(code: &'static str) -> Self {
+        CaptureError::System(code.to_string())
     }
 
     /// The variant's name, as the interface and the logs report it.
@@ -147,6 +166,8 @@ impl CaptureError {
             CaptureError::ClipboardBusy => "ClipboardBusy",
             CaptureError::NothingToUndo => "NothingToUndo",
             CaptureError::Os(_) => "Os",
+            CaptureError::CopyFirst => "CopyFirst",
+            CaptureError::System(_) => "System",
         }
     }
 
@@ -168,7 +189,8 @@ impl CaptureError {
     }
 }
 
-/// Serialised as `{"kind", "message"}`, then `app` for `Blocklisted` and `code` for `Os`.
+/// Serialised as `{"kind", "message"}`, then `app` for `Blocklisted` and `code` for `Os` and
+/// `System`.
 impl Serialize for CaptureError {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeMap;
@@ -177,7 +199,9 @@ impl Serialize for CaptureError {
         map.serialize_entry("message", &self.to_string())?;
         match self {
             CaptureError::Blocklisted { app } => map.serialize_entry("app", app)?,
-            CaptureError::Os(code) => map.serialize_entry("code", code)?,
+            CaptureError::Os(code) | CaptureError::System(code) => {
+                map.serialize_entry("code", code)?
+            }
             _ => {}
         }
         map.end()
@@ -269,6 +293,14 @@ mod tests {
             ),
             (CaptureError::NothingToUndo, "There is nothing to undo."),
             (CaptureError::os(5), "Windows refused the request (code 5)."),
+            (
+                CaptureError::CopyFirst,
+                "On Wayland, copy the text first (Ctrl+C), then press the shortcut.",
+            ),
+            (
+                CaptureError::system("xtest"),
+                "The desktop refused the request (xtest).",
+            ),
         ];
         for (error, message) in cases {
             assert_eq!(error.to_string(), message, "{error:?}");
@@ -294,6 +326,16 @@ mod tests {
         assert_eq!(
             CaptureError::KeysHeld.to_json(),
             json!({"kind": "KeysHeld", "message": "Release the shortcut keys, then try again."})
+        );
+        assert_eq!(
+            CaptureError::system("portal").to_json(),
+            json!({"kind": "System", "message": "The desktop refused the request (portal).",
+                   "code": "portal"})
+        );
+        assert_eq!(
+            CaptureError::CopyFirst.to_json(),
+            json!({"kind": "CopyFirst",
+                   "message": "On Wayland, copy the text first (Ctrl+C), then press the shortcut."})
         );
     }
 
@@ -377,5 +419,7 @@ mod tests {
         assert!(CaptureError::SecureInput.is_refusal());
         assert!(!CaptureError::NothingCopied.is_refusal());
         assert!(!CaptureError::os(5).is_refusal());
+        assert!(!CaptureError::CopyFirst.is_refusal());
+        assert!(!CaptureError::system("x11").is_refusal());
     }
 }

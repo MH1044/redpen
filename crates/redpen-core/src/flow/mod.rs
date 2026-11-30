@@ -3,7 +3,8 @@
 //! ([`rewrite::capture_session`]) and the replace path Accept uses ([`deliver()`]), with the undo
 //! buffer ([`UndoBuffer`]). Each refuses before any synthetic key (invariants 3 and 4). Module 06
 //! adds [`session`]: the popup's sessions, which join the capture, Harper, the rewrite engine,
-//! Accept, Copy and Undo.
+//! Accept, Copy and Undo. Module 07 lets Accept answer what it did ([`Delivered`]): typed, or
+//! left on the clipboard where Redpen cannot type (Wayland).
 
 pub mod deliver;
 pub mod rewrite;
@@ -14,7 +15,7 @@ use std::time::Duration;
 use crate::clock::Sleeper;
 use crate::platform::{Capture, CaptureError};
 
-pub use deliver::{FOCUS_SETTLE, UNDO_LIFETIME, UndoBuffer, UndoOutcome, deliver};
+pub use deliver::{Delivered, FOCUS_SETTLE, UNDO_LIFETIME, UndoBuffer, UndoOutcome, deliver};
 pub use rewrite::{Captured, capture_session};
 pub use session::{RewriteResult, Session, SessionError, Sessions, provider_line};
 

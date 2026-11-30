@@ -10,7 +10,8 @@
 
 use std::sync::atomic::Ordering;
 
-use redpen_core::flow::{RewriteResult, Session, SessionError, Sessions, UndoOutcome};
+use redpen_core::flow::{Delivered, RewriteResult, Session, SessionError, Sessions, UndoOutcome};
+use redpen_core::platform::WAYLAND_ON_CLIPBOARD;
 use redpen_core::provider::{ClaimState, ProviderKind, ProviderResolver};
 use redpen_core::rewrite::Action;
 use redpen_core::store::Settings;
@@ -32,8 +33,26 @@ pub struct RewriteView {
     pub balance_line: Option<String>,
 }
 
-/// The message of a press of the shortcut on a system where Redpen cannot read a selection yet
-/// (Linux, until module 07).
+/// What `accept` returns: what was done with the text, and on a desktop where Redpen cannot
+/// type (Wayland) the sentence that says the text is on the clipboard.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AcceptView {
+    pub delivered: Delivered,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<&'static str>,
+}
+
+impl From<Delivered> for AcceptView {
+    fn from(delivered: Delivered) -> Self {
+        Self {
+            delivered,
+            message: (delivered == Delivered::OnClipboard).then_some(WAYLAND_ON_CLIPBOARD),
+        }
+    }
+}
+
+/// The message of a press of the shortcut on a system where Redpen cannot read a selection:
+/// one with no capture (Windows and Linux have theirs).
 pub const CAPTURE_UNAVAILABLE: &str =
     "Redpen can't read a selection on this system yet. Checking selections works on Windows.";
 
@@ -115,24 +134,32 @@ pub async fn rewrite(
 }
 
 /// Accept: the popup steps aside, the text is typed into the window the selection came from,
-/// and the session closes. When Accept stops, the popup comes back with the message.
+/// and the session closes. When Accept stops, the popup comes back with the message. Where
+/// Redpen cannot type (Wayland) the text goes on the clipboard instead: the popup stays, with
+/// the session open, and says so.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn accept(
     app: AppHandle,
     state: State<'_, AppState>,
     session_id: String,
     result_id: Option<String>,
-) -> Result<(), CommandError> {
+) -> Result<AcceptView, CommandError> {
     let settings = state.settings.get();
-    windows::hide_popup(&app);
+    if state.sessions.can_type() {
+        windows::hide_popup(&app);
+    }
     match state
         .sessions
         .accept(&session_id, result_id.as_deref(), &settings)
         .await
     {
-        Ok(()) => {
+        Ok(Delivered::Typed) => {
             state.sessions.close(&session_id);
-            Ok(())
+            Ok(Delivered::Typed.into())
+        }
+        Ok(Delivered::OnClipboard) => {
+            windows::reshow_popup(&app);
+            Ok(Delivered::OnClipboard.into())
         }
         Err(e) => {
             windows::reshow_popup(&app);
@@ -198,12 +225,13 @@ pub fn popup_open_payload(result: &Result<Session, Value>, can_undo: bool) -> Va
 /// The capture and the check, from a press of the shortcut. One popup at a time: the session
 /// it showed before is closed first.
 pub async fn capture_and_check(state: &AppState) -> Result<Session, Value> {
-    open_on_shortcut(&state.sessions, &state.settings.get(), cfg!(windows)).await
+    let can_capture = cfg!(any(windows, target_os = "linux"));
+    open_on_shortcut(&state.sessions, &state.settings.get(), can_capture).await
 }
 
 /// What a press of the shortcut opens, without Tauri: every open session is closed, then the
-/// selection is captured and checked. Where Redpen cannot read a selection yet (`can_capture`
-/// false: Linux, until module 07) nothing is read and the answer is `CaptureUnavailable`.
+/// selection is captured and checked. Where Redpen cannot read a selection (`can_capture`
+/// false: a system with no capture) nothing is read and the answer is `CaptureUnavailable`.
 pub async fn open_on_shortcut(
     sessions: &Sessions,
     settings: &Settings,
@@ -309,6 +337,19 @@ mod tests {
         assert_eq!(v["provider_line"], "publik-fast");
         assert_eq!(v["charge_micros"], 210);
         assert_eq!(v["balance_line"], "$3.12 of publik balance");
+    }
+
+    #[test]
+    fn accept_answers_what_was_done_with_the_text() {
+        assert_eq!(
+            serde_json::to_value(AcceptView::from(Delivered::Typed)).unwrap(),
+            json!({"delivered": "typed"})
+        );
+        assert_eq!(
+            serde_json::to_value(AcceptView::from(Delivered::OnClipboard)).unwrap(),
+            json!({"delivered": "on_clipboard",
+                   "message": "On Wayland, Redpen can't type into other apps. The text is on your clipboard: press Ctrl+V."})
+        );
     }
 
     #[test]

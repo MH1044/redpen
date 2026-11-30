@@ -9,10 +9,10 @@ Building from source (see `README.md`) gives:
 
 - a tray icon whose menu holds **Open Settings**; once publik API is set up on this computer, a
   greyed-out line with the balance (below); **Pause Redpen**; and **Quit**;
-- on Windows, the check shortcut, Ctrl+Alt+R: select text in any app, press it, and the popup
-  opens next to the text with Harper's findings and the six rewrite actions (below). On Linux the
-  shortcut is registered but says "Redpen can't read a selection on this system yet. Checking
-  selections works on Windows." until capture arrives there;
+- the check shortcut, Ctrl+Alt+R: select text in any app, press it, and the popup opens next to
+  the text with Harper's findings and the six rewrite actions (below). This works on Windows and
+  on Linux with X11; on Linux with Wayland you copy the text first and paste the result yourself
+  ("Reading and replacing a selection on Linux", below);
 - a welcome window the first time Redpen starts, and a Settings window (below);
 - the `redpen` command-line tool, which checks a text on this computer (below), sends one
   message to an AI provider when you ask it to (below), rewrites a text with one of the six
@@ -505,8 +505,81 @@ in Win+V like anything you copy yourself.
   Ctrl+C as "stop", so Redpen can't read a selection there.
 - Text goes on the clipboard with Windows line endings and comes off it with plain ones.
 
+## Reading and replacing a selection on Linux
+
+Linux has two kinds of desktop session, and Redpen tells which one it is in from the session's
+environment (`XDG_SESSION_TYPE`, else `WAYLAND_DISPLAY`).
+
+### X11
+
+On X11 Redpen works as on Windows. Ctrl+Alt+R looks at the window in front, refuses it if it must
+not be read, copies your selection with Ctrl+C, and puts the clipboard back as it was. Accept
+brings that window to the front again, checks it again, and pastes the result with Ctrl+V; Undo
+sends one Ctrl+Z within two minutes.
+
+**What Redpen refuses**, before any key is sent, at capture and again at Accept:
+
+- **Password managers**: 1Password, Bitwarden, KeePassXC and Passwords and Keys (Seahorse), by
+  program name (`1password`, `bitwarden`, `keepassxc`, `seahorse`). Settings → Privacy → Apps
+  Redpen never reads lists them; add any program by the name `ps -o comm` shows for it, without
+  a path.
+- **Password fields**, with "Redpen doesn't read or type into password fields." Redpen asks the
+  desktop's accessibility service (AT-SPI) what the focused field is, and waits at most 150 ms
+  for the answer.
+
+**When password fields can't be detected.** Some desktops run no accessibility service, and some
+apps do not describe their fields to it. While the service cannot be reached, Settings → Privacy
+says "On Linux, Redpen can't always detect password fields. Keep your password manager in the
+blocklist." The blocklist works without it. An app that does not answer within 150 ms is treated
+as having no password field in focus.
+
+**The clipboard** is put back after every capture and replace: its text with its formatted (HTML)
+form, or its picture when it held no text. The clipboard keeps one of these at a time, so a
+picture copied together with text comes back as the text; files and other kinds of content are
+not put back. Redpen's own temporary text for a paste is marked so clipboard managers that honour
+the mark (KDE's Klipper among them) keep it out of their history. After a restore Redpen holds the clipboard
+until another app copies something or Redpen quits.
+
+**Limits on X11.**
+
+- An app installed as a Flatpak or Snap may report a process number that means nothing outside
+  its sandbox, so its program name can't be read and the blocklist does not match it. Password
+  fields are still refused where the accessibility service describes them.
+- In a terminal Ctrl+C stops the running program instead of copying, so don't press the shortcut
+  there; add your terminal's program name to the blocklist if you might press it by habit.
+- If the desktop has no window manager that names the active window, the shortcut answers
+  "Nothing was copied. Select some text first."
+- A system problem shows as "The desktop refused the request (x11)." with one of Redpen's own
+  short words (`x11`, `xtest`, `clipboard`, `portal`, `wayland`) for the part that refused.
+
+### Wayland
+
+A Wayland desktop does not let one app see another app's windows or send it keys. Redpen
+therefore never sends a key there, and reads only what you copied:
+
+1. Select your text and **copy it** (Ctrl+C).
+2. Press the shortcut. The popup opens with the copied text checked. With nothing copied it says
+   "On Wayland, copy the text first (Ctrl+C), then press the shortcut."
+3. Fix or rewrite as usual. **Accept** puts the result on the clipboard and the popup says "On
+   Wayland, Redpen can't type into other apps. The text is on your clipboard: press Ctrl+V." The
+   popup stays open until you close it (Esc).
+4. Switch back to your app and paste (Ctrl+V).
+
+There is nothing to undo, since Redpen typed nothing: your app's own Undo takes back the paste.
+Redpen cannot tell which app is in front on Wayland, so the blocklist and the password-field
+check have nothing to judge there; nothing is read but the text you copied yourself.
+
+**The shortcut on Wayland** is bound through the desktop's own global-shortcuts service (the
+desktop portal). The desktop may ask you to confirm it the first time, and may let you choose
+different keys there; Ctrl+Alt+R is what Redpen asks for. Where the desktop does not offer that
+service, Settings → General says "This desktop doesn't offer global shortcuts to apps, so the
+check shortcut is off." Everything else in Settings still works there.
+
+The clipboard is reached through the desktop's X11 compatibility layer (XWayland), which the
+common desktops run by default.
+
 ## Coming next
 
-In the order of `docs/ROADMAP.md`: Linux, the personal dictionary and style presets (with
+In the order of `docs/ROADMAP.md`: the personal dictionary and style presets (with
 Settings → Dictionary), the plagiarism check, and installers (with starting with the computer and
 the update check).
