@@ -74,6 +74,8 @@ pub struct Opts {
     pub dialect: Dialect,
     pub disabled: Vec<Category>,
     pub runs: Option<usize>,
+    /// `--dictionary`: a file of words, one per line.
+    pub dictionary: Option<String>,
     pub file: Option<String>,
 }
 
@@ -82,9 +84,11 @@ pub struct Opts {
 pub struct Accepts {
     pub disable: bool,
     pub runs: bool,
+    pub dictionary: bool,
 }
 
-/// Parses `[--dialect D] [--disable C]... [--runs N] FILE` for the command `name`.
+/// Parses `[--dialect D] [--disable C]... [--runs N] [--dictionary WORDS] FILE` for the command
+/// `name`.
 pub fn parse(name: &str, args: &[String], accepts: Accepts) -> Result<Opts, Failure> {
     let mut opts = Opts::default();
     let mut it = args.iter();
@@ -112,6 +116,9 @@ pub fn parse(name: &str, args: &[String], accepts: Accepts) -> Result<Opts, Fail
                 opts.runs = Some(runs.parse().ok().filter(|n: &usize| *n > 0).ok_or_else(
                     || Failure::usage(format!("--runs takes a whole number above 0, not {runs}.")),
                 )?);
+            }
+            "--dictionary" if accepts.dictionary => {
+                opts.dictionary = Some(value("--dictionary")?.clone());
             }
             other if other.starts_with('-') && other != "-" => {
                 return Err(Failure::usage(format!(
@@ -168,10 +175,12 @@ mod tests {
     const CHECK: Accepts = Accepts {
         disable: true,
         runs: false,
+        dictionary: true,
     };
     const FIX_ALL: Accepts = Accepts {
         disable: false,
         runs: false,
+        dictionary: false,
     };
 
     #[test]
@@ -198,6 +207,7 @@ mod tests {
                 dialect: Dialect::British,
                 disabled: vec![Category::Spelling, Category::Style],
                 runs: None,
+                dictionary: None,
                 file: Some("in.txt".into()),
             }
         );
@@ -236,7 +246,23 @@ mod tests {
         let runs = Accepts {
             disable: false,
             runs: true,
+            dictionary: false,
         };
+        assert_eq!(
+            fail(&["--dictionary", "words.txt", "f"], FIX_ALL).message,
+            "unknown argument --dictionary. Run redpen --help."
+        );
+        assert_eq!(
+            fail(&["f", "--dictionary"], CHECK).message,
+            "--dictionary needs a value. Run redpen --help."
+        );
+        assert_eq!(
+            parse("check", &args(&["--dictionary", "words.txt", "f"]), CHECK)
+                .unwrap()
+                .dictionary
+                .as_deref(),
+            Some("words.txt")
+        );
         assert_eq!(
             fail(&["--runs", "0", "f"], runs).message,
             "--runs takes a whole number above 0, not 0."

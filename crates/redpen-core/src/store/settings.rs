@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use crate::check::{Category, Dialect, dialect_from_locale};
 use crate::platform::env::{Platform, default_blocklist, default_hotkeys};
+use crate::rewrite::Style;
 
 /// The settings version this Redpen reads and writes.
 pub const SETTINGS_VERSION: u32 = 1;
@@ -38,6 +39,7 @@ pub struct Settings {
     pub version: u32,
     pub hotkeys: Hotkeys,
     pub check: CheckSettings,
+    pub rewrite: RewriteSettings,
     pub providers: ProviderSettings,
     pub privacy: PrivacySettings,
     pub capture: CaptureSettings,
@@ -54,6 +56,7 @@ impl Default for Settings {
             version: SETTINGS_VERSION,
             hotkeys: Hotkeys::default(),
             check: CheckSettings::default(),
+            rewrite: RewriteSettings::default(),
             providers: ProviderSettings::default(),
             privacy: PrivacySettings::default(),
             capture: CaptureSettings::default(),
@@ -69,6 +72,7 @@ impl PartialEq for Settings {
         self.version == other.version
             && self.hotkeys == other.hotkeys
             && self.check == other.check
+            && self.rewrite == other.rewrite
             && self.providers == other.providers
             && self.privacy == other.privacy
             && self.capture == other.capture
@@ -226,6 +230,14 @@ impl Default for Hotkeys {
 pub struct CheckSettings {
     pub dialect: Dialect,
     pub disabled_categories: Vec<Category>,
+}
+
+/// Settings → General → Default style: the style preset a rewrite uses until the popup's
+/// selector picks another (module 08).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RewriteSettings {
+    pub default_style: Style,
 }
 
 /// Settings → Providers → AI provider.
@@ -408,6 +420,7 @@ mod tests {
           "version": 1,
           "hotkeys": {"check": "Ctrl+Alt+R"},
           "check": {"dialect": "british", "disabled_categories": []},
+          "rewrite": {"default_style": "own"},
           "providers": {"chat": null, "rewrite_quality": "standard", "search": null,
             "own_key": {"base_url": "https://api.example.com/v1", "chat_model": "example-chat"},
             "local": {"chat_base_url": "http://localhost:11434/v1", "chat_model": null}},
@@ -446,6 +459,33 @@ mod tests {
         assert_eq!(partial.privacy.remember_answers_days, 7);
         assert!(partial.privacy.redaction);
         assert_eq!(partial.hotkeys.check, "Ctrl+Alt+R");
+    }
+
+    #[test]
+    fn the_default_style_is_own_and_takes_the_four_presets() {
+        assert_eq!(Settings::default().rewrite.default_style, Style::Own);
+        // A file from before style presets has no `rewrite` section.
+        let old: Settings =
+            serde_json::from_value(json!({"check": {"dialect": "british"}})).unwrap();
+        assert_eq!(old.rewrite.default_style, Style::Own);
+        for (name, style) in [
+            ("own", Style::Own),
+            ("plain_english", Style::PlainEnglish),
+            ("academic", Style::Academic),
+            ("business", Style::Business),
+        ] {
+            let s: Settings =
+                serde_json::from_value(json!({"rewrite": {"default_style": name}})).unwrap();
+            assert_eq!(s.rewrite.default_style, style);
+            assert_eq!(
+                serde_json::to_value(&s).unwrap()["rewrite"]["default_style"],
+                json!(name)
+            );
+        }
+        assert!(
+            serde_json::from_value::<Settings>(json!({"rewrite": {"default_style": "formal"}}))
+                .is_err()
+        );
     }
 
     #[test]

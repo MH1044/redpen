@@ -35,8 +35,8 @@ pub const POPUP_OPEN_EVENT: &str = "popup://open";
 /// The event that tells an open Settings window which tab to show.
 pub const SETTINGS_OPEN_EVENT: &str = "settings://open";
 
-/// Settings' tabs; Dictionary arrives with module 08.
-pub const TABS: [&str; 4] = ["general", "providers", "privacy", "about"];
+/// Settings' tabs.
+pub const TABS: [&str; 5] = ["general", "providers", "privacy", "dictionary", "about"];
 /// Sections of the Providers tab a button can open at.
 pub const SECTIONS: [&str; 3] = ["publik", "own_key", "local"];
 

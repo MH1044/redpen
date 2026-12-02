@@ -1,0 +1,60 @@
+{
+  "findings": [
+    {
+      "id": "15-26-spelling-419dd3e4",
+      "category": "spelling",
+      "harper_kind": "Spelling",
+      "message": "Did you mean to spell `Quibblenork` this way?",
+      "span": {
+        "chars": [
+          15,
+          26
+        ],
+        "bytes": [
+          15,
+          26
+        ],
+        "utf16": [
+          15,
+          26
+        ]
+      },
+      "suggestions": [
+        {
+          "kind": "replace",
+          "text": "Quibbler"
+        },
+        {
+          "kind": "replace",
+          "text": "Quibblers"
+        }
+      ]
+    },
+    {
+      "id": "34-44-spelling-ce20d062",
+      "category": "spelling",
+      "harper_kind": "Spelling",
+      "message": "Did you mean `Zorbleflax`?",
+      "span": {
+        "chars": [
+          34,
+          44
+        ],
+        "bytes": [
+          34,
+          44
+        ],
+        "utf16": [
+          34,
+          44
+        ]
+      },
+      "suggestions": [
+        {
+          "kind": "replace",
+          "text": "Zorbleflax"
+        }
+      ]
+    }
+  ]
+}

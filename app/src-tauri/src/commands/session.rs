@@ -1,4 +1,5 @@
-//! Session commands (docs/ARCHITECTURE.md §5): `session_get`, `apply_fix`, `rewrite`, `accept`,
+//! Session commands (docs/ARCHITECTURE.md §5): `session_get`, `apply_fix`, `rewrite` (with the
+//! style preset the popup chose, or the default style of Settings), `accept`,
 //! `copy_result`, `undo_last_replace` and `close_session`, each a thin wrapper over
 //! [`redpen_core::flow::Sessions`], and what the check shortcut does ([`on_check_shortcut`]):
 //! capture, Harper, then `popup://open`.
@@ -13,7 +14,7 @@ use std::sync::atomic::Ordering;
 use redpen_core::flow::{Delivered, RewriteResult, Session, SessionError, Sessions, UndoOutcome};
 use redpen_core::platform::WAYLAND_ON_CLIPBOARD;
 use redpen_core::provider::{ClaimState, ProviderKind, ProviderResolver};
-use redpen_core::rewrite::Action;
+use redpen_core::rewrite::{Action, Style};
 use redpen_core::store::Settings;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -102,23 +103,26 @@ pub fn apply_fix(
 }
 
 /// One of the six actions on the session's text. `variant` counts presses of Another version
-/// (0 when absent); the style is the author's own until module 08.
+/// (0 when absent); `style` is the preset the popup's selector chose, and the default style of
+/// Settings → General when absent.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn rewrite(
     state: State<'_, AppState>,
     session_id: String,
     action: Action,
     instruction: Option<String>,
+    style: Option<Style>,
     variant: Option<u32>,
 ) -> Result<RewriteView, CommandError> {
     let settings = state.settings.get();
     let result = state
         .sessions
-        .rewrite(
+        .rewrite_with_style(
             &session_id,
             action,
             instruction,
             variant.unwrap_or(0),
+            style.unwrap_or(settings.rewrite.default_style),
             &settings,
         )
         .await
@@ -327,6 +331,7 @@ mod tests {
                 unchanged: false,
                 from_cache: false,
                 provider: ProviderKind::Publik,
+                style: Style::Business,
                 provider_line: "publik-fast".into(),
                 charge_micros: Some(210),
             },
@@ -335,6 +340,7 @@ mod tests {
         let v = serde_json::to_value(&view).unwrap();
         assert_eq!(v["result_id"], "r1");
         assert_eq!(v["provider_line"], "publik-fast");
+        assert_eq!(v["style"], "business");
         assert_eq!(v["charge_micros"], 210);
         assert_eq!(v["balance_line"], "$3.12 of publik balance");
     }

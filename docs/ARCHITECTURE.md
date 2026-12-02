@@ -42,8 +42,9 @@ prompts/                      <id>.v<N>.md prompt files (docs/PUBLIK-INTEGRATION
   schemas/                    <name>.v<N>.json response schemas
 crates/
   redpen-core/                platform-free library
-    src/check/                Harper wrapper, spans, categories, dialects
-    src/rewrite/              actions, prompts render, parse, clean, guard, language keeping
+    src/check/                Harper wrapper, spans, categories, dialects, the user's words
+    src/rewrite/              actions, style presets, prompts render, parse, clean, guard,
+                              language keeping
     src/plagiarism/           sentences, phrase choice, selection, snippet matching, citations (09)
     src/{redact,diff,lang,words}.rs
     src/provider/             AiClient, providers, cache, errors, status sink, tier rule (TierContext),
@@ -130,6 +131,7 @@ by `publik.rs`.
   "version": 1,
   "hotkeys": {"check": "Ctrl+Alt+R"},
   "check": {"dialect": "british", "disabled_categories": []},
+  "rewrite": {"default_style": "own"},
   "providers": {"chat": null, "rewrite_quality": "standard", "search": null,
     "own_key": {"base_url": "https://api.example.com/v1", "chat_model": "example-chat"},
     "local": {"chat_base_url": "http://localhost:11434/v1", "chat_model": null}},
@@ -143,7 +145,8 @@ by `publik.rs`.
 ```
 
 `dialect` defaults from the OS locale (en-GB British, en-US American, en-AU Australian, en-CA
-Canadian, en-IN Indian, anything else American). `chat` is `null` until the user chooses; values `publik` |
+Canadian, en-IN Indian, anything else American). `default_style` is `own` | `plain_english` |
+`academic` | `business` (module 08). `chat` is `null` until the user chooses; values `publik` |
 `own_key` | `local`. `search` is `null` until the user chooses; values `publik` | `own_key` (module
 09). `citation_style` is `apa7` | `mla9` | `chicago18`. `own_key` fields are empty strings by default;
 the example shows them filled.
@@ -155,7 +158,9 @@ by a newer Redpen."
 `secrets.json`: `{"version": 1, "own_key": "<the user's key>", "search_key": "<the user's Brave
 Search API key>"}` (either may be absent).
 `dictionary.json` (module 08): `{"version": 1, "entries": [{"term": "Redpen", "added":
-"2026-09-29"}, {"term": "Siobhán", "added": "2026-09-29"}]}`.
+"2026-09-29"}, {"term": "Siobhán", "added": "2026-09-29"}]}`; unknown fields are kept on
+rewrite, and a newer `version` opens read-only with "The dictionary was written by a newer
+Redpen."
 `status.json`: `{"provider": "publik", "claim_state": "anonymous", "balance_micros": 0,
 "last_charge_micros": null, "last_request_id": null, "starter_remaining_micros": 0,
 "week_used_micros": 0, "week_budget_micros": null, "week_resets_at": null, "needs_credit": false,
@@ -218,9 +223,9 @@ Tauri commands (`app/src/ipc.ts` wraps each; errors are serialised `{kind, messa
 
 | Command | Arguments | Result | Errors |
 |---|---|---|---|
-| `session_get` | `session_id` | `Session {id, text, findings, dialect, english}` | `SessionGone` |
+| `session_get` | `session_id` | `Session {id, text, findings, dialect, english, check_notice?}` (`check_notice` when the text is not English, module 08) | `SessionGone` |
 | `apply_fix` | `session_id, finding_id, suggestion_index` | `Session` | `SessionGone`, `StaleFinding`, `NoSuchSuggestion` |
-| `rewrite` | `session_id, action, instruction?, style?, variant?` | `RewriteOutcome {result_id, text, diff[], warnings[], accept_default, unchanged, provider_line, charge_micros?}` | `RewriteError` (module 04), `AiError` |
+| `rewrite` | `session_id, action, instruction?, style?, variant?` | `RewriteOutcome {result_id, text, diff[], warnings[], accept_default, unchanged, style, provider_line, charge_micros?}` (without `style` the default of Settings applies) | `RewriteError` (module 04), `AiError` |
 | `accept` | `session_id, result_id?` | `{delivered: "typed" \| "on_clipboard", message?}` (on the clipboard where Redpen cannot type: Wayland) | `CaptureError` (§8) |
 | `copy_result` | `session_id, result_id?` | `()` | `ClipboardBusy` |
 | `undo_last_replace` | none | `"undone" \| "on_clipboard"` | `NothingToUndo` |
@@ -235,8 +240,9 @@ Tauri commands (`app/src/ipc.ts` wraps each; errors are serialised `{kind, messa
 | `own_key_save` / `own_key_clear` | `{base_url, key, chat_model}` / none | `()` | `InvalidUrl` |
 | `provider_test` | `"own_key" \| "local" \| "search_key"` (the last from module 09) | `{ok, message}` | none |
 | `local_models` | none | `[{name, parameter_size}]` | `LocalNotRunning` |
-| `dictionary_list` / `dictionary_add` / `dictionary_remove` (module 08) | none / `term` / `term` | `[Entry]` | `Invalid` |
-| `dictionary_import` / `dictionary_export` (module 08) | `text` / none | `{added, skipped}` / `text` | `Invalid` |
+| `dictionary_list` / `dictionary_add` / `dictionary_remove` (module 08) | none / `term` / `term` | `[Entry {term, added}]` | `Duplicate`, `Empty`, `NotOneWord`, `Newer`, `Io` |
+| `dictionary_import` / `dictionary_export` (module 08) | `text` / none | `{added, skipped, message}` / `text` | `Newer`, `Io` |
+| `add_to_dictionary` (module 08) | `session_id, finding_id` | `Session` | `SessionGone`, `StaleFinding`, and those of `dictionary_add` |
 | `settings_get` / `settings_update` | none / `patch` | `Settings` (`settings_get` adds `own_key_saved`, `read_only`, `hotkey_problem`, `platform` and, when there is one, `privacy_note`) | `HotkeyInUse {hotkey}`, `HotkeyInvalid`, `Invalid {field}` |
 | `usage_month` | none | `{total_micros, calls, by_feature[]}` | none |
 | `sent_log_list` / `sent_log_clear` / `cache_clear` | none | `[SentEntry]` / `()` / `()` | none |
@@ -249,7 +255,7 @@ Tauri commands (`app/src/ipc.ts` wraps each; errors are serialised `{kind, messa
 Events from core to UI: `popup://open {session_id}`, `status://publik {PublikStatus}`.
 
 CLI `redpen` (golden tests and the maintainer's scripts; never provisions Publik):
-`--version --json`; `chat --provider P [--recording R] --message S`; `check [--dialect D] [--disable C]... FILE`; `fix-all [--dialect D] FILE`;
+`--version --json`; `chat --provider P [--recording R] --message S`; `check [--dialect D] [--disable C]... [--dictionary WORDS] FILE`; `fix-all [--dialect D] FILE`;
 `check-speed [--dialect D] [--runs N] FILE` (the `check-speed` gate's measurement, module 01);
 `rewrite --action A [--dialect D] [--style S] [--instruction S] [--redact] --provider
 fake|local|own-key|publik-env [--recording R] FILE`; `prompt --action A [--dialect D] [--style S]

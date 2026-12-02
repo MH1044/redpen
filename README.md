@@ -9,8 +9,13 @@ check that needs the web.
 Ctrl+Alt+R, and a popup next to the text shows Harper's findings, checked on this computer, with
 one-click fixes; Fix grammar, Clearer, Shorter, More formal, Friendlier and Custom rewrite it
 through publik API, your own key or a local model (Ollama), and show a word diff to Accept, Copy,
-Undo or ask for Another version, all from the keyboard. The first AI action asks how Redpen should
-use AI; Settings holds the shortcut, the dialect, the providers and the privacy options. Emails,
+Undo or ask for Another version, all from the keyboard. A spelling finding on a word you use can be
+added to your personal dictionary with one click, and the dictionary is managed, imported and
+exported as text in Settings; rewrites can follow a style preset (Plain English, Academic or
+Business); and for text in another language the popup says that checks are for English only,
+while rewrites keep the text's language. The first AI action asks how Redpen should
+use AI; Settings holds the shortcut, the dialect, the default style, the dictionary, the providers
+and the privacy options. Emails,
 phone numbers, IBANs and card numbers are replaced by markers before anything is sent, and every
 answer is checked before it is shown. The capture reads the selection through the clipboard,
 refuses password fields, password managers and windows running as administrator before any key
@@ -90,7 +95,8 @@ cargo run -q -p redpen-cli -- fix-all note.txt
 
 `check` prints Harper's findings as JSON (category, message, suggestions, and spans in
 characters, bytes and UTF-16 units); `--disable spelling` (or `grammar`, `punctuation`, `style`)
-drops a category. `fix-all` prints the text with every first suggestion applied. A text over 20,000
+drops a category, and `--dictionary words.txt` checks with the words of a text file (one per
+line) that Harper should not flag. `fix-all` prints the text with every first suggestion applied. A text over 20,000
 characters is refused. `docs/HANDBOOK.md` has examples.
 
 To check that a provider answers, send it one message:
@@ -114,7 +120,8 @@ cargo run -q -p redpen-cli -- redact note.txt
 ```
 
 `--action` is `fix-grammar`, `clearer`, `shorter`, `more-formal`, `friendlier` or `custom` (with
-`--instruction "..."`, at most 300 characters); `--provider` is `local`, `own-key` or
+`--instruction "..."`, at most 300 characters); `--style` is `own` (the default),
+`plain-english`, `academic` or `business`; `--provider` is `local`, `own-key` or
 `publik-env` (your publik API key in `PUBLIK_API_KEY`). `rewrite` prints the result, its word diff
 and any warnings as JSON; `prompt` prints the exact request a rewrite would send, and sends nothing;
 `redact` shows what `--redact` replaces with markers. `redpen diff old.txt new.txt` prints the word

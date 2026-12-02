@@ -24,6 +24,7 @@ use super::{Accepts, Failure, GATE_FAILED, OK, fail, parse, print, read_text};
 pub const ACCEPTS: Accepts = Accepts {
     disable: false,
     runs: true,
+    dictionary: false,
 };
 
 /// The size of the timed text, in words.

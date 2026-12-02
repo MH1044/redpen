@@ -2,7 +2,8 @@
 //! (docs/ARCHITECTURE.md §5). It never provisions Publik. Module 00 gives it `--version`; module
 //! 01 `check`, `fix-all` and the `check-speed` measurement; module 02 `chat` and the
 //! `--provider` choice; module 04 `rewrite`, `prompt`, `redact`, `diff`, the `eval-rewrite`
-//! measurement and `--provider publik-env`; `plagiarism` arrives with its module.
+//! measurement and `--provider publik-env`; module 08 `check --dictionary` and the four
+//! `--style` presets; `plagiarism` arrives with its module.
 
 mod cmd;
 mod providers;
@@ -14,7 +15,7 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const USAGE: &str = "\
 Usage: redpen --version [--json]
-       redpen check [--dialect D] [--disable C]... FILE
+       redpen check [--dialect D] [--disable C]... [--dictionary WORDS] FILE
        redpen fix-all [--dialect D] FILE
        redpen check-speed [--dialect D] [--runs N] FILE
        redpen chat --provider P [--recording R] --message S
@@ -29,7 +30,8 @@ Usage: redpen --version [--json]
 D: american (the default), british, australian, canadian or indian.
 C: spelling, grammar, punctuation or style.
 A: fix-grammar, clearer, shorter, more-formal, friendlier or custom (needs --instruction).
-S: own (the default; style presets arrive in a later version).
+S: own (the default), plain-english, academic or business; fix-grammar ignores it.
+WORDS: a text file of words Harper should not flag, one per line (# starts a comment).
 P: fake, local (Ollama on this computer), own-key (reads REDPEN_OWN_KEY,
    REDPEN_OWN_BASE_URL and REDPEN_OWN_MODEL) or publik-env (reads PUBLIK_API_KEY and
    PUBLIK_API_BASE_URL). R: a recording.json to answer from.
@@ -137,7 +139,10 @@ mod tests {
         let (code, out, _) = run_capturing(&["--help"]);
         assert_eq!(code, 0);
         assert!(out.starts_with("Usage: redpen"));
-        assert!(out.contains("redpen check [--dialect D] [--disable C]... FILE"));
+        assert!(
+            out.contains("redpen check [--dialect D] [--disable C]... [--dictionary WORDS] FILE")
+        );
+        assert!(out.contains("S: own (the default), plain-english, academic or business"));
         assert!(out.contains("redpen fix-all [--dialect D] FILE"));
         assert!(out.contains("redpen chat --provider P [--recording R] --message S"));
         assert!(out.contains("redpen redact FILE"));

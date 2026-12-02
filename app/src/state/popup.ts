@@ -12,9 +12,10 @@ import type {
   RewriteArgs,
   RewriteOutcome,
   Session,
+  Style,
 } from '../ipc'
 
-export type { Action, ConnectOutcome, ConsentInfo, RewriteOutcome, Session }
+export type { Action, ConnectOutcome, ConsentInfo, RewriteOutcome, Session, Style }
 
 /** An error as a command returns it: `{kind, message}` plus its own fields. */
 export type UiError = CommandError
@@ -42,9 +43,24 @@ export const ACTION_LABELS: Record<Action, string> = {
   custom: 'Custom',
 }
 
+/** Whether an action takes a style preset: every action but Fix grammar. */
+export function usesStyle(action: Action): boolean {
+  return action !== 'fix-grammar'
+}
+
+/**
+ * The style the result view's selector shows: the one the last call asked for, else the one the
+ * result says it used (the default of Settings → General), else Own.
+ */
+export function shownStyle(retry: RewriteArgs, outcome: RewriteOutcome): Style {
+  return retry.style ?? outcome.style ?? 'own'
+}
+
 /**
  * The popup's views. `retry` is the last `rewrite` call's arguments: Try again sends them
- * unchanged (the core counts the validation retries), Another version with `variant` one higher.
+ * unchanged (the core counts the validation retries), Another version with `variant` one higher,
+ * and the result view's style selector with the chosen `style` and `variant` 0. A first press
+ * names no style, so the default style of Settings → General applies.
  * `banner` is the first-run card shown above a result when publik API was just set up with a
  * balance. `customOpen` shows the instruction field of Custom.
  */
@@ -94,6 +110,10 @@ export type PopupEvent =
   | { type: 'rewrite-done'; outcome: RewriteOutcome }
   | { type: 'rewrite-failed'; error: UiError }
   | { type: 'fix-applied'; session: Session }
+  /** Add to dictionary on a Spelling finding; its answer comes back as `fix-applied`. */
+  | { type: 'add-to-dictionary'; finding_id: string }
+  /** The result view's style selector. */
+  | { type: 'style'; style: Style }
   | { type: 'consent'; choice: 'publik' | 'own_key' | 'local' }
   | { type: 'connected'; outcome: ConnectOutcome }
   | { type: 'connect-failed'; error: UiError }
@@ -109,6 +129,7 @@ export type PopupEvent =
 
 export type Effect =
   | { call: 'rewrite'; args: RewriteArgs }
+  | { call: 'add_to_dictionary'; args: { session_id: string; finding_id: string } }
   | { call: 'accept'; args: { session_id: string; result_id?: string } }
   | { call: 'copy_result'; args: { session_id: string; result_id?: string } }
   | { call: 'publik_connect' }
@@ -324,6 +345,18 @@ export function reduce(state: PopupState, event: PopupEvent): Step {
 
     case 'fix-applied':
       return stay({ ...state, session: event.session })
+
+    case 'add-to-dictionary': {
+      // Offered wherever the findings are: not while a rewrite runs or its result is shown.
+      if (state.view === 'loading' || state.view === 'result') return stay(state)
+      const args = { session_id: state.session.id, finding_id: event.finding_id }
+      return { state, effects: [{ call: 'add_to_dictionary', args }] }
+    }
+
+    case 'style':
+      // Fix grammar keeps the author's style by definition, so it has no selector.
+      if (state.view !== 'result' || !usesStyle(state.retry.action)) return stay(state)
+      return load(state, { ...state.retry, style: event.style, variant: 0 })
 
     case 'consent':
       if (state.view !== 'consent' && state.view !== 'first-run' && state.view !== 'error') {

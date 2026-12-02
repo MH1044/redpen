@@ -11,12 +11,15 @@
 //! 2. **Redaction** when on ([`crate::redact`]): the text, and Custom's instruction, with one
 //!    numbering. A text that already holds a marker is `RedactionCollision`.
 //! 3. **The request**: the action's prompt ([`actions`], [`prompts`]) rendered with the dialect's
-//!    name, the style (not for Fix grammar), the text exactly as selected (its leading and
+//!    name (or `standard <Language>` when the text as captured is reliably in another language,
+//!    [`dialect_name_for`]), the style preset ([`styles`]; not for Fix grammar), the text exactly as selected (its leading and
 //!    trailing whitespace included), and the instruction trimmed; `max_tokens` from the prompt's
 //!    formula over the text as sent; the model is the publik tier from `publik_tier` on publik
 //!    API and the fake provider, and the configured model on the own key and a local server.
 //! 4. **The cache key** input is `{text, dialect, style, instruction?, variant}` with the text as
 //!    sent (after redaction), so the same text with other private details shares an answer;
+//!    `dialect` is the dialect's name (`british`), or `standard <Language>` for a text in
+//!    another language;
 //!    Fix grammar's is `{text, dialect}`. `variant` counts presses of Another version.
 //! 5. **Validation**, inside the client so an answer that fails is never cached: the schema
 //!    ([`parse`]); closing tags turned back ([`prompts::unescape`]); with redaction on, every
@@ -40,6 +43,7 @@ pub mod clean;
 pub mod guard;
 pub mod parse;
 pub mod prompts;
+pub mod styles;
 
 use std::collections::HashMap;
 use std::fmt;
@@ -48,8 +52,9 @@ use std::sync::Mutex;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-pub use self::actions::{Action, Style, UnknownAction, dialect_name};
+pub use self::actions::{Action, UnknownAction, dialect_name, dialect_name_for};
 pub use self::guard::{GUARD_MIN_CHANGED, GUARD_RATIO_PERCENT};
+pub use self::styles::{Style, UnknownStyle, style_line};
 pub use crate::diff::{DiffOp, edit_ratio, word_diff};
 pub use crate::redact::{Entity, EntityKind, redact, restore};
 
@@ -81,7 +86,7 @@ pub struct RewriteRequest {
     /// Custom's typed instruction; the other actions ignore it.
     pub instruction: Option<String>,
     pub dialect: Dialect,
-    /// Only `Own` until style presets arrive (module 08). Fix grammar ignores it.
+    /// The style preset ([`styles`]). Fix grammar ignores it.
     pub style: Style,
     /// Settings → Privacy → redaction (on by default).
     pub redact: bool,
@@ -358,19 +363,27 @@ fn prepare(
 
     let action = r.action;
     let prompt = action.prompt();
+    // The language is judged on the text as captured, before redaction.
+    let language = crate::lang::detect(text).filter(|l| *l != crate::lang::ENGLISH);
+    let dialect_name = dialect_name_for(r.dialect, language);
     let mut values: Vec<(&str, &str)> = vec![
-        ("dialect_name", dialect_name(r.dialect)),
+        ("dialect_name", dialect_name.as_str()),
         ("text", sent_text.as_str()),
     ];
     if action.uses_style() {
-        values.push(("style", r.style.sentence()));
+        values.push(("style", style_line(r.style)));
     }
     if let Some(i) = &sent_instruction {
         values.push(("instruction", i.as_str()));
     }
     let rendered = prompts::render_prompt(prompt, &values).unwrap_or_else(|e| panic!("{e}"));
 
-    let mut cache_input = json!({"text": sent_text, "dialect": r.dialect.as_str()});
+    // English keeps the dialect's name, so no key of an English text moves.
+    let cache_dialect = match language {
+        Some(_) => dialect_name.as_str(),
+        None => r.dialect.as_str(),
+    };
+    let mut cache_input = json!({"text": sent_text, "dialect": cache_dialect});
     if action.uses_style() {
         cache_input["style"] = json!(r.style.as_str());
     }

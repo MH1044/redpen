@@ -1,0 +1,64 @@
+{
+  "findings": [
+    {
+      "id": "0-7-spelling-d67a755e",
+      "category": "spelling",
+      "harper_kind": "Spelling",
+      "message": "Did you mean `Siphon`?",
+      "span": {
+        "chars": [
+          0,
+          7
+        ],
+        "bytes": [
+          0,
+          8
+        ],
+        "utf16": [
+          0,
+          7
+        ]
+      },
+      "suggestions": [
+        {
+          "kind": "replace",
+          "text": "Siphon"
+        }
+      ]
+    },
+    {
+      "id": "33-39-spelling-c91b192a",
+      "category": "spelling",
+      "harper_kind": "Spelling",
+      "message": "Did you mean to spell `Redpen` this way?",
+      "span": {
+        "chars": [
+          33,
+          39
+        ],
+        "bytes": [
+          34,
+          40
+        ],
+        "utf16": [
+          33,
+          39
+        ]
+      },
+      "suggestions": [
+        {
+          "kind": "replace",
+          "text": "Reopen"
+        },
+        {
+          "kind": "replace",
+          "text": "Redden"
+        },
+        {
+          "kind": "replace",
+          "text": "Repel"
+        }
+      ]
+    }
+  ]
+}

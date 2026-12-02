@@ -713,6 +713,16 @@ mod tests {
         assert!(next.privacy.sent_log);
         assert!(next.privacy.redaction);
         assert_eq!(Settings::load(dir.path()).unwrap(), next);
+        // The default style of Settings → General.
+        let styled = s
+            .update(&json!({"rewrite": {"default_style": "plain_english"}}))
+            .unwrap();
+        assert_eq!(
+            styled.rewrite.default_style,
+            redpen_core::rewrite::Style::PlainEnglish
+        );
+        assert!(styled.privacy.sent_log);
+        assert_eq!(Settings::load(dir.path()).unwrap(), styled);
     }
 
     #[test]
@@ -729,6 +739,10 @@ mod tests {
                 "privacy.redaction",
             ),
             (json!({"check": {"dialect": "klingon"}}), "check.dialect"),
+            (
+                json!({"rewrite": {"default_style": "formal"}}),
+                "rewrite.default_style",
+            ),
             (
                 json!({"capture": {"copy_timeout_ms": 10}}),
                 "capture.copy_timeout_ms",

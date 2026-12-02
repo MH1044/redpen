@@ -6,6 +6,19 @@
 //! `whatlang` calls its guess reliable: shorter texts are too often guessed wrong. Languages are
 //! named by `whatlang`'s English names (`English`, `French`).
 
+/// `whatlang`'s name for the one language Harper checks.
+pub const ENGLISH: &str = "English";
+
+/// What the popup shows in place of the findings when the text is reliably in another language.
+pub const ENGLISH_ONLY: &str =
+    "Checks are available for English only. Rewrites work in your text's language.";
+
+/// Whether Harper's checks apply to `text`: true unless it is reliably in another language. A
+/// text too short to judge, or one `whatlang` is unsure of, is checked as English.
+pub fn is_english(text: &str) -> bool {
+    detect(text).is_none_or(|language| language == ENGLISH)
+}
+
 /// The fewest characters, after trimming, a text needs before its language is judged.
 pub const MIN_CHARS: usize = 40;
 
@@ -52,6 +65,18 @@ mod tests {
         let unsure = "Thanks for the quick reply. Friday at ten in the morning works well for me, and I will bring the report.";
         assert_eq!(detect(unsure), None);
         assert_eq!(changed_language(unsure, FRENCH), None);
+    }
+
+    #[test]
+    fn only_a_text_reliably_in_another_language_is_not_english() {
+        assert!(is_english(ENGLISH));
+        assert!(!is_english(FRENCH));
+        assert!(is_english("Merci, c'est parfait"));
+        assert!(is_english(""));
+        assert_eq!(
+            ENGLISH_ONLY,
+            "Checks are available for English only. Rewrites work in your text's language."
+        );
     }
 
     #[test]

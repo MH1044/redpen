@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest'
 import type { ConnectOutcome } from '../ipc'
 import {
   NO_PROVIDER,
+  STYLES,
+  TABS,
   accountButton,
   addToBlocklist,
   blocklistEntry,
@@ -12,6 +14,8 @@ import {
   isLinux,
   providersReduce,
   settingsTarget,
+  sortedEntries,
+  styleOf,
   toggleCategory,
   type ProvidersEvent,
   type ProvidersState,
@@ -66,6 +70,47 @@ function run(s: ProvidersState, ...events: ProvidersEvent[]) {
   }
   return { state, effects }
 }
+
+describe('the dictionary tab and the style presets', () => {
+  it('Dictionary is a tab between Privacy and About, and Settings can open at it', () => {
+    expect(TABS.map((t) => t.label)).toEqual([
+      'General',
+      'Providers',
+      'Privacy',
+      'Dictionary',
+      'About',
+    ])
+    expect(settingsTarget({ tab: 'dictionary', section: 'local' })).toEqual({
+      tab: 'dictionary',
+      section: null,
+    })
+  })
+
+  it('the presets are named as docs/PUBLIK-INTEGRATION.md names them', () => {
+    expect(STYLES).toEqual([
+      { id: 'own', label: 'Own' },
+      { id: 'plain_english', label: 'Plain English' },
+      { id: 'academic', label: 'Academic' },
+      { id: 'business', label: 'Business' },
+    ])
+    expect(styleOf('business')).toBe('business')
+    expect(styleOf('formal')).toBe('own')
+    expect(styleOf(undefined)).toBe('own')
+  })
+
+  it('words are listed by name without regard to case, ties by the word itself', () => {
+    const entries = ['zeta', 'alpha', 'Beta', 'beta', 'Alpha'].map((term) => ({ term }))
+    expect(sortedEntries(entries).map((e) => e.term)).toEqual([
+      'Alpha',
+      'alpha',
+      'Beta',
+      'beta',
+      'zeta',
+    ])
+    // The list it was given is left as it was.
+    expect(entries[0].term).toBe('zeta')
+  })
+})
 
 describe('settingsTarget', () => {
   it('opens a known tab, and a section only on Providers', () => {

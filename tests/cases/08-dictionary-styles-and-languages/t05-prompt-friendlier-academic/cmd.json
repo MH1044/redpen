@@ -1,0 +1,1 @@
+{"args": ["prompt", "--action", "friendlier", "--dialect", "british", "--style", "academic", "input.txt"], "exit": 0}

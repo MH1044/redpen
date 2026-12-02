@@ -10,13 +10,14 @@
 
 pub mod categories;
 pub mod dialect;
+pub mod dictionary;
 pub mod spans;
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use harper_core::linting::{Lint, LintGroup};
-use harper_core::spell::{Dictionary, FstDictionary, MergedDictionary};
+use harper_core::spell::MergedDictionary;
 use harper_core::{Document, remove_overlaps_map};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -129,10 +130,16 @@ impl std::fmt::Debug for Checker {
 }
 
 impl Checker {
+    /// A checker with no personal dictionary: [`Checker::with_words`] with no words.
     pub fn new(opts: CheckOptions) -> Self {
-        let mut dictionary = MergedDictionary::new();
-        dictionary.add_dictionary(FstDictionary::curated() as Arc<dyn Dictionary>);
-        let dictionary = Arc::new(dictionary);
+        Self::with_words(opts, &[])
+    }
+
+    /// A checker whose dictionary also holds `words`, the terms of the personal dictionary
+    /// ([`dictionary`]): Harper stops flagging them. The words are fixed for the checker's
+    /// life; a changed dictionary needs a new checker.
+    pub fn with_words(opts: CheckOptions, words: &[String]) -> Self {
+        let dictionary = dictionary::merged(words);
         let linter = Self::lint_group(&dictionary, opts.dialect);
         Self {
             opts,
@@ -633,6 +640,31 @@ mod tests {
         };
         assert!(flagged(american()));
         assert!(!flagged(&british));
+    }
+
+    #[test]
+    fn a_word_of_the_personal_dictionary_is_not_flagged() {
+        let text = "Zorbleflax is here.";
+        let plain = american().check(text).unwrap();
+        let f = finding_on(&plain, text, "Zorbleflax");
+        assert_eq!(f.category, Category::Spelling);
+        assert_eq!(f.span.chars, (0, 10));
+        let with = Checker::with_words(CheckOptions::default(), &["Zorbleflax".to_string()]);
+        let findings = with.check(text).unwrap();
+        assert!(
+            findings.iter().all(|f| f.span.chars != (0, 10)),
+            "{findings:#?}"
+        );
+        // Other misspellings are still found.
+        let other = "Zorbleflax saw teh cat.";
+        let findings = with.check(other).unwrap();
+        assert_eq!(
+            finding_on(&findings, other, "teh").category,
+            Category::Spelling
+        );
+        // No words is the plain checker.
+        let empty = Checker::with_words(CheckOptions::default(), &[]);
+        assert_eq!(empty.check(text).unwrap(), plain);
     }
 
     #[test]

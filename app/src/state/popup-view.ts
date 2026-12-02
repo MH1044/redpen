@@ -60,6 +60,9 @@ export const NO_CHANGES = 'No changes needed.'
 /** The check view with no findings. */
 export const NO_ISSUES = 'No issues found.'
 
+/** The button on a Spelling finding that adds its word to the personal dictionary. */
+export const ADD_TO_DICTIONARY = 'Add to dictionary'
+
 /** After Undo, when the window could not take the text back. */
 export const UNDO_ON_CLIPBOARD =
   "The window you started in couldn't take the text back, so your original text is on the clipboard. Press Ctrl+V to paste it."

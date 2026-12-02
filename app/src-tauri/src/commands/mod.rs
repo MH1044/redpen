@@ -2,6 +2,7 @@
 //! wrapper over a Tauri-free function, and every result is a keyless type (rule A1): the web
 //! view never receives a key.
 
+pub mod dictionary;
 pub mod publik;
 pub mod session;
 pub mod settings;

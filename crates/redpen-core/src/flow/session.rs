@@ -7,8 +7,12 @@
 //! - [`Sessions::open`]: the capture ([`super::capture_session`]), then Harper on this computer.
 //!   Nothing is sent anywhere.
 //! - [`Sessions::apply_fix`]: one suggestion applied, then the text checked again.
-//! - [`Sessions::rewrite`]: one of the six actions through the [`AiClient`] on the provider the
-//!   [`ProviderResolver`] gives now, with redaction as Settings → Privacy says, and the session's
+//! - [`Sessions::add_to_dictionary`]: the word of a Spelling finding added to the personal
+//!   dictionary, then the text checked again with it ([`Sessions::set_words`] gives the checker
+//!   the dictionary's words).
+//! - [`Sessions::rewrite`] (the default style of Settings) and [`Sessions::rewrite_with_style`]
+//!   (the preset the popup's selector chose): one of the six actions through the [`AiClient`]
+//!   on the provider the [`ProviderResolver`] gives now, with redaction as Settings → Privacy says, and the session's
 //!   own count of answers that failed validation ([`ValidationRetries`]), so a Try again after an
 //!   unusable answer is a new request and any other Try again repeats the same one.
 //! - [`Sessions::accept`]: the result (or the fixed text) typed into the window the selection came
@@ -30,7 +34,7 @@ use serde::Serialize;
 
 use super::deliver::{Delivered, UndoBuffer, UndoOutcome, deliver};
 use super::rewrite::{Captured, capture_session};
-use crate::check::{CheckError, CheckOptions, Checker, Dialect, Finding};
+use crate::check::{Category, CheckError, CheckOptions, Checker, Dialect, Finding};
 use crate::clock::{Clock, Sleeper};
 use crate::diff::DiffOp;
 use crate::platform::{Capture, CaptureError, Point, Rect, WindowRef};
@@ -38,10 +42,11 @@ use crate::provider::{AiClient, AiError, ProviderKind, ProviderResolver, Resolve
 use crate::rewrite::{
     Action, RewriteError, RewriteRequest, Style, ValidationRetries, Warning, provider_for,
 };
-use crate::store::Settings;
+use crate::store::{DictError, Dictionary, Settings};
 
 /// What the popup shows for a session: the text as it is now (after any fixes), Harper's
-/// findings for it, and the dialect they were checked in.
+/// findings for it, and the dialect they were checked in. A text reliably in another language
+/// has no findings and carries `check_notice` instead.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Session {
     pub id: String,
@@ -50,6 +55,10 @@ pub struct Session {
     pub dialect: Dialect,
     /// False when the text is reliably in another language ([`crate::lang::detect`]).
     pub english: bool,
+    /// [`crate::lang::ENGLISH_ONLY`] when `english` is false: shown in place of the findings
+    /// list. Left out for English.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub check_notice: Option<String>,
     /// What the loading view names for each action ("Rewriting… (publik-balanced)"): the tier on
     /// publik API, "Your own key · <model>", "Local · <model>". Empty while no provider is set
     /// up. Never a key.
@@ -70,6 +79,8 @@ pub struct RewriteResult {
     pub unchanged: bool,
     pub from_cache: bool,
     pub provider: ProviderKind,
+    /// The style preset the rewrite used (Fix grammar ignores it).
+    pub style: Style,
     /// The footer's first part: the tier on publik API, "Your own key · <model>" or
     /// "Local · <model>".
     pub provider_line: String,
@@ -94,6 +105,9 @@ pub enum SessionError {
     Capture(#[from] CaptureError),
     #[error(transparent)]
     Rewrite(#[from] RewriteError),
+    /// Add to dictionary was refused.
+    #[error(transparent)]
+    Dictionary(#[from] DictError),
 }
 
 impl From<AiError> for SessionError {
@@ -111,6 +125,7 @@ impl SessionError {
             SessionError::Check(e) => e.kind(),
             SessionError::Capture(e) => e.kind(),
             SessionError::Rewrite(e) => e.kind(),
+            SessionError::Dictionary(e) => e.kind(),
         }
     }
 
@@ -127,6 +142,7 @@ impl Serialize for SessionError {
             SessionError::Check(e) => e.serialize(serializer),
             SessionError::Capture(e) => e.serialize(serializer),
             SessionError::Rewrite(e) => e.serialize(serializer),
+            SessionError::Dictionary(e) => e.serialize(serializer),
             SessionError::SessionGone | SessionError::ResultGone => {
                 let mut map = serializer.serialize_map(Some(2))?;
                 map.serialize_entry("kind", self.kind())?;
@@ -174,6 +190,8 @@ pub struct Sessions {
     clock: Arc<dyn Clock>,
     sleeper: Arc<dyn Sleeper>,
     checker: Mutex<Option<Arc<Checker>>>,
+    /// The personal dictionary's words, which the checker is built with.
+    words: Mutex<Vec<String>>,
     entries: Mutex<HashMap<String, Entry>>,
     next_session: AtomicU64,
     next_result: AtomicU64,
@@ -204,6 +222,7 @@ impl Sessions {
             clock,
             sleeper,
             checker: Mutex::new(None),
+            words: Mutex::new(Vec::new()),
             entries: Mutex::new(HashMap::new()),
             next_session: AtomicU64::new(1),
             next_result: AtomicU64::new(1),
@@ -220,8 +239,8 @@ impl Sessions {
         self.entries.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Harper for the dialect and categories of `s`, built once and kept while they stay the
-    /// same.
+    /// Harper for the dialect and categories of `s` and the personal dictionary's words, built
+    /// once and kept while they stay the same.
     fn checker(&self, s: &Settings) -> Arc<Checker> {
         let opts = CheckOptions {
             dialect: s.check.dialect,
@@ -231,10 +250,33 @@ impl Sessions {
         match slot.as_ref() {
             Some(c) if *c.options() == opts => c.clone(),
             _ => {
-                let c = Arc::new(Checker::new(opts));
+                let words = self.words.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let c = Arc::new(Checker::with_words(opts, &words));
                 *slot = Some(c.clone());
                 c
             }
+        }
+    }
+
+    /// Replaces the personal dictionary's words and drops the checker, so the next check builds
+    /// a new one with them. The app calls it at start and after every change to the dictionary.
+    pub fn set_words(&self, words: &[String]) {
+        // The checker's lock is taken first, as `checker` takes them, so a checker being built
+        // with the old words is finished and then dropped here.
+        let mut slot = self.checker.lock().unwrap_or_else(|e| e.into_inner());
+        *self.words.lock().unwrap_or_else(|e| e.into_inner()) = words.to_vec();
+        *slot = None;
+    }
+
+    /// Harper's findings for `text`, and whether its checks apply: a text reliably in another
+    /// language ([`crate::lang::is_english`]) has no findings, since Harper checks English only.
+    /// A text too long to check is refused whatever its language.
+    fn checked(checker: &Checker, text: &str) -> Result<(Vec<Finding>, bool), CheckError> {
+        let findings = checker.check(text)?;
+        if crate::lang::is_english(text) {
+            Ok((findings, true))
+        } else {
+            Ok((Vec::new(), false))
         }
     }
 
@@ -263,8 +305,7 @@ impl Sessions {
     pub fn open_captured(&self, c: Captured, settings: &Settings) -> Result<Session, SessionError> {
         let s = settings;
         let checker = self.checker(s);
-        let findings = checker.check(&c.text)?;
-        let english = crate::lang::detect(&c.text).is_none_or(|lang| lang == "English");
+        let (findings, english) = Self::checked(&checker, &c.text)?;
         let id = format!("s{}", self.next_session.fetch_add(1, Ordering::SeqCst));
         tracing::info!(
             bytes = c.text.len(),
@@ -338,6 +379,7 @@ impl Sessions {
             findings: e.findings.clone(),
             dialect: e.dialect,
             english: e.english,
+            check_notice: (!e.english).then(|| crate::lang::ENGLISH_ONLY.to_string()),
             provider_lines: self.provider_lines(),
             can_undo: self.undo.can_undo(self.clock.as_ref()),
         }
@@ -375,25 +417,93 @@ impl Sessions {
             .find(|f| f.id == finding_id)
             .ok_or(CheckError::StaleFinding)?;
         let text = checker.apply(&entry.text, finding, suggestion_index)?;
-        let findings = checker.check(&text)?;
+        let (findings, english) = Self::checked(&checker, &text)?;
         tracing::info!(findings = findings.len(), "fix_applied");
         entry.text = text;
         entry.findings = findings;
+        entry.english = english;
         entry.dialect = checker.options().dialect;
         let entry = &*entry;
         Ok(self.view(id, entry))
     }
 
-    /// Runs `action` on the session's text (after any fixes), in the dialect the session was
-    /// checked in, with redaction as `settings` say. `variant` counts presses of Another
-    /// version; a Try again sends the same arguments again and the session sets the validation
-    /// retry. The author's own style until style presets arrive (module 08).
+    /// Add to dictionary: adds the span text of Spelling finding `finding_id` to `dictionary`
+    /// with the day `added` (a word already there is not an error), gives the checker the
+    /// dictionary's words ([`Sessions::set_words`]) and checks the session's text again. The
+    /// caller saves the dictionary. A finding the session does not have, or one that is not
+    /// Spelling, is [`CheckError::StaleFinding`]; a word the dictionary refuses is
+    /// [`SessionError::Dictionary`], and nothing changes.
+    pub fn add_to_dictionary(
+        &self,
+        id: &str,
+        finding_id: &str,
+        dictionary: &mut Dictionary,
+        added: &str,
+        settings: &Settings,
+    ) -> Result<Session, SessionError> {
+        let (text, term) = {
+            let entries = self.lock();
+            let entry = entries.get(id).ok_or(SessionError::SessionGone)?;
+            let finding = entry
+                .findings
+                .iter()
+                .find(|f| f.id == finding_id && f.category == Category::Spelling)
+                .ok_or(CheckError::StaleFinding)?;
+            let (start, end) = finding.span.chars;
+            let term: String = entry
+                .text
+                .chars()
+                .skip(start)
+                .take(end.saturating_sub(start))
+                .collect();
+            (entry.text.clone(), term)
+        };
+        match dictionary.add(&term, added) {
+            Ok(()) | Err(DictError::Duplicate) => {}
+            Err(e) => return Err(e.into()),
+        }
+        self.set_words(&dictionary.words());
+        let checker = self.checker(settings);
+        let (findings, english) = Self::checked(&checker, &text)?;
+        tracing::info!(findings = findings.len(), "added_to_dictionary");
+        let mut entries = self.lock();
+        let entry = entries.get_mut(id).ok_or(SessionError::SessionGone)?;
+        // A fix applied meanwhile changed the text: its own check stands.
+        if entry.text == text {
+            entry.findings = findings;
+            entry.english = english;
+            entry.dialect = checker.options().dialect;
+        }
+        let entry = &*entry;
+        Ok(self.view(id, entry))
+    }
+
+    /// [`Sessions::rewrite_with_style`] with the default style of `settings` (Settings →
+    /// General).
     pub async fn rewrite(
         &self,
         id: &str,
         action: Action,
         instruction: Option<String>,
         variant: u32,
+        settings: &Settings,
+    ) -> Result<RewriteResult, SessionError> {
+        let style = settings.rewrite.default_style;
+        self.rewrite_with_style(id, action, instruction, variant, style, settings)
+            .await
+    }
+
+    /// Runs `action` on the session's text (after any fixes), in the dialect the session was
+    /// checked in and the style preset `style` (Fix grammar ignores it), with redaction as
+    /// `settings` say. `variant` counts presses of Another version; a Try again sends the same
+    /// arguments again and the session sets the validation retry.
+    pub async fn rewrite_with_style(
+        &self,
+        id: &str,
+        action: Action,
+        instruction: Option<String>,
+        variant: u32,
+        style: Style,
         settings: &Settings,
     ) -> Result<RewriteResult, SessionError> {
         let (text, dialect, retries) = {
@@ -408,7 +518,7 @@ impl Sessions {
             text,
             instruction,
             dialect,
-            style: Style::default(),
+            style,
             redact: settings.privacy.redaction,
             variant,
             validation_retry: 0,
@@ -432,6 +542,7 @@ impl Sessions {
             unchanged: outcome.unchanged,
             from_cache: outcome.from_cache,
             provider: provider.kind,
+            style,
             provider_line: provider_line(&provider_for(&provider, &ctx, action)),
             charge_micros: outcome.charge_micros,
         })
@@ -736,6 +847,185 @@ mod tests {
         assert_eq!(err.kind(), "PasswordField");
         assert!(sessions.is_empty());
         assert_eq!(fake.count("read_selection"), 0);
+    }
+
+    fn spelling_on<'a>(s: &'a Session, word: &str) -> Option<&'a Finding> {
+        let start = s.text[..s.text.find(word)?].chars().count();
+        s.findings
+            .iter()
+            .find(|f| f.category == Category::Spelling && f.span.chars.0 == start)
+    }
+
+    #[tokio::test]
+    async fn add_to_dictionary_adds_the_word_and_checks_again() {
+        let f = fixture("Zorbleflax is here.", Vec::new(), fake_provider());
+        let settings = Settings::default();
+        let s = f.sessions.open(&settings).await.unwrap();
+        let finding = spelling_on(&s, "Zorbleflax")
+            .expect("a Spelling finding")
+            .id
+            .clone();
+        let mut dictionary = Dictionary::new();
+        let after = f
+            .sessions
+            .add_to_dictionary(&s.id, &finding, &mut dictionary, "2026-09-29", &settings)
+            .unwrap();
+        assert_eq!(dictionary.words(), ["Zorbleflax"]);
+        assert_eq!(dictionary.list()[0].added, "2026-09-29");
+        assert!(spelling_on(&after, "Zorbleflax").is_none());
+        assert_eq!(after.text, "Zorbleflax is here.");
+        // The finding is gone, so the same press again is stale, as for a fix.
+        assert_eq!(
+            f.sessions
+                .add_to_dictionary(&s.id, &finding, &mut dictionary, "2026-09-29", &settings)
+                .unwrap_err(),
+            SessionError::Check(CheckError::StaleFinding)
+        );
+        // The next session is checked with the word too, until the words are replaced.
+        let next = f.sessions.open(&settings).await.unwrap();
+        assert!(spelling_on(&next, "Zorbleflax").is_none());
+        f.sessions.set_words(&[]);
+        let plain = f.sessions.open(&settings).await.unwrap();
+        assert!(spelling_on(&plain, "Zorbleflax").is_some());
+        assert!(f.transport.requests_seen().is_empty());
+    }
+
+    #[tokio::test]
+    async fn add_to_dictionary_takes_spelling_findings_only() {
+        let f = fixture("Zorbleflax saw an dog.", Vec::new(), fake_provider());
+        let settings = Settings::default();
+        let s = f.sessions.open(&settings).await.unwrap();
+        let grammar = s
+            .findings
+            .iter()
+            .find(|g| g.category != Category::Spelling)
+            .expect("a finding that is not Spelling")
+            .id
+            .clone();
+        let mut dictionary = Dictionary::new();
+        assert_eq!(
+            f.sessions
+                .add_to_dictionary(&s.id, &grammar, &mut dictionary, "2026-09-29", &settings)
+                .unwrap_err(),
+            SessionError::Check(CheckError::StaleFinding)
+        );
+        assert_eq!(
+            f.sessions
+                .add_to_dictionary("s9", &grammar, &mut dictionary, "2026-09-29", &settings)
+                .unwrap_err(),
+            SessionError::SessionGone
+        );
+        assert!(dictionary.list().is_empty());
+        // A word already in the dictionary (added in Settings meanwhile) is not an error.
+        let spelling = spelling_on(&s, "Zorbleflax").unwrap().id.clone();
+        dictionary.add("Zorbleflax", "2026-09-28").unwrap();
+        let after = f
+            .sessions
+            .add_to_dictionary(&s.id, &spelling, &mut dictionary, "2026-09-29", &settings)
+            .unwrap();
+        assert!(spelling_on(&after, "Zorbleflax").is_none());
+        assert_eq!(dictionary.list().len(), 1);
+        assert_eq!(dictionary.list()[0].added, "2026-09-28");
+    }
+
+    #[test]
+    fn a_dictionary_refusal_serialises_as_the_dictionary_error() {
+        let e = SessionError::from(DictError::Newer);
+        assert_eq!(e.kind(), "Newer");
+        assert_eq!(
+            e.to_json(),
+            json!({"kind": "Newer", "message": "The dictionary was written by a newer Redpen."})
+        );
+    }
+
+    const FRENCH: &str = "Merci pour la réponse rapide. Vendredi à dix heures du matin me convient très bien, et j'apporterai le rapport.";
+
+    #[tokio::test]
+    async fn a_text_in_another_language_gets_the_notice_instead_of_findings() {
+        let f = fixture(FRENCH, Vec::new(), fake_provider());
+        let s = f.sessions.open(&Settings::default()).await.unwrap();
+        assert!(!s.english);
+        assert!(s.findings.is_empty());
+        assert_eq!(
+            s.check_notice.as_deref(),
+            Some("Checks are available for English only. Rewrites work in your text's language.")
+        );
+        assert_eq!(
+            serde_json::to_value(&s).unwrap()["check_notice"],
+            crate::lang::ENGLISH_ONLY
+        );
+        // English carries no notice at all.
+        let f = fixture("I saw teh cat.", Vec::new(), fake_provider());
+        let s = f.sessions.open(&Settings::default()).await.unwrap();
+        assert_eq!(s.check_notice, None);
+        assert!(
+            serde_json::to_value(&s)
+                .unwrap()
+                .get("check_notice")
+                .is_none()
+        );
+    }
+
+    /// The fake provider's answer to the Clearer request of `text` in `style`.
+    fn styled_answer(text: &str, style: Style, answer: &str) -> FakeEntry {
+        let mut request = RewriteRequest::new(Action::Clearer, text);
+        request.style = style;
+        let body =
+            crate::rewrite::request_body(&ResolvedProvider::fake(), &Default::default(), &request)
+                .unwrap();
+        let req = HttpRequest::post_json("http://fake.invalid/v1/chat/completions", body);
+        let content = json!({ "text": answer }).to_string();
+        FakeEntry::reply(
+            &req,
+            200,
+            json!({"choices": [{"message": {"role": "assistant", "content": content}}]}),
+        )
+    }
+
+    #[tokio::test]
+    async fn a_rewrite_uses_the_default_style_or_the_one_it_is_given() {
+        let text = "The invoice should of been paid.";
+        let f = fixture(
+            text,
+            vec![
+                styled_answer(text, Style::Business, "Please pay the invoice."),
+                styled_answer(text, Style::Academic, "The invoice remains unpaid."),
+            ],
+            fake_provider(),
+        );
+        let mut settings = Settings::default();
+        settings.rewrite.default_style = Style::Business;
+        let s = f.sessions.open(&settings).await.unwrap();
+        let default = f
+            .sessions
+            .rewrite(&s.id, Action::Clearer, None, 0, &settings)
+            .await
+            .unwrap();
+        assert_eq!(default.style, Style::Business);
+        assert_eq!(default.text, "Please pay the invoice.");
+        let chosen = f
+            .sessions
+            .rewrite_with_style(&s.id, Action::Clearer, None, 0, Style::Academic, &settings)
+            .await
+            .unwrap();
+        assert_eq!(chosen.style, Style::Academic);
+        assert_eq!(chosen.text, "The invoice remains unpaid.");
+        assert_eq!(
+            serde_json::to_value(&chosen).unwrap()["style"],
+            json!("academic")
+        );
+        let seen = f.transport.requests_seen();
+        assert_eq!(seen.len(), 2);
+        let system = |i: usize| -> String {
+            let crate::net::Body::Json(body) = &seen[i].body else {
+                panic!("a chat request has a JSON body");
+            };
+            body["messages"][0]["content"].as_str().unwrap().to_string()
+        };
+        assert!(system(0).contains(
+            "Style: Business: concise and courteous, the request or decision first, no filler."
+        ));
+        assert!(system(1).contains("Style: Academic: precise and formal"));
     }
 
     #[test]

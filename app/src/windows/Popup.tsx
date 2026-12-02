@@ -2,10 +2,12 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import Diff from '../components/Diff'
 import Findings from '../components/Findings'
 import Footer from '../components/Footer'
+import StyleSelect from '../components/StyleSelect'
 import {
   POPUP_OPEN_EVENT,
   STATUS_EVENT,
   accept,
+  addToDictionary,
   applyFix,
   asCommandError,
   closeSession,
@@ -28,6 +30,8 @@ import {
   ACTION_LABELS,
   initial,
   reduce,
+  shownStyle,
+  usesStyle,
   wayOut,
   type Effect,
   type PopupEvent,
@@ -51,7 +55,9 @@ const INTERACTIVE = 'button, a, input, select, textarea'
 
 /**
  * The popup (docs/PRODUCT.md §5): opened by the check shortcut with `popup://open`, it shows the
- * session's text and Harper's findings, runs the six actions, and shows the result, the consent
+ * session's text and Harper's findings (with Add to dictionary on a Spelling finding, or the
+ * English-only notice for a text in another language), runs the six actions, and shows the
+ * result (with the style selector, except after Fix grammar), the consent
  * view, the first-run card or an error. Its state is the pure reducer of `state/popup.ts`; this
  * component renders it and runs the commands the reducer asks for.
  */
@@ -95,6 +101,14 @@ export default function Popup() {
             : null
         }
       }
+      case 'add_to_dictionary':
+        setNotice(null)
+        try {
+          const session = await addToDictionary(effect.args.session_id, effect.args.finding_id)
+          return { type: 'fix-applied', session }
+        } catch (e) {
+          return { type: 'command-failed', error: asCommandError(e) }
+        }
       case 'accept':
         try {
           const outcome = await accept(effect.args.session_id, effect.args.result_id)
@@ -279,6 +293,8 @@ export default function Popup() {
 
   const session = state.session
   const onFix = fix
+  const onAdd = (findingId: string) =>
+    dispatch({ type: 'add-to-dictionary', finding_id: findingId })
   const chat = status?.chat ?? null
   const balanceLine = status?.balance_line ?? null
 
@@ -288,7 +304,7 @@ export default function Popup() {
 
       {state.view === 'check' && (
         <>
-          <Findings session={session} onFix={onFix} />
+          <Findings session={session} onFix={onFix} onAddToDictionary={onAdd} />
           <div className="actions" role="group" aria-label="Rewrite">
             {ACTIONS.map((action, i) => (
               <button
@@ -379,6 +395,12 @@ export default function Popup() {
           ))}
           {state.outcome.unchanged && <p className="notice">{NO_CHANGES}</p>}
           <Diff ops={state.outcome.diff} />
+          {usesStyle(state.retry.action) && (
+            <StyleSelect
+              value={shownStyle(state.retry, state.outcome)}
+              onChange={(style) => dispatch({ type: 'style', style })}
+            />
+          )}
           <Footer
             outcome={state.outcome}
             publik={fromPublik(state.outcome, chat)}
@@ -409,7 +431,7 @@ export default function Popup() {
 
       {state.view === 'consent' && (
         <>
-          <Findings session={session} onFix={onFix} />
+          <Findings session={session} onFix={onFix} onAddToDictionary={onAdd} />
           <Consent
             info={state.info}
             busy={connecting}
@@ -421,7 +443,7 @@ export default function Popup() {
 
       {state.view === 'first-run' && (
         <>
-          <Findings session={session} onFix={onFix} />
+          <Findings session={session} onFix={onFix} onAddToDictionary={onAdd} />
           <FirstRunCard
             card={state.card}
             onAccount={() => dispatch({ type: 'account' })}
@@ -442,7 +464,7 @@ export default function Popup() {
             onCopy={() => dispatch({ type: 'copy' })}
             onSettings={settings}
           />
-          <Findings session={session} onFix={onFix} />
+          <Findings session={session} onFix={onFix} onAddToDictionary={onAdd} />
           <div className="buttons bar">
             <button type="button" onClick={() => dispatch({ type: 'back' })}>
               Back

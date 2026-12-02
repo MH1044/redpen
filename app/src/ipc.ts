@@ -22,6 +22,12 @@ export const COMMANDS = [
   'copy_result',
   'undo_last_replace',
   'close_session',
+  'dictionary_list',
+  'dictionary_add',
+  'dictionary_remove',
+  'dictionary_import',
+  'dictionary_export',
+  'add_to_dictionary',
   'settings_get',
   'settings_update',
   'own_key_save',
@@ -169,6 +175,8 @@ export type Action = 'fix-grammar' | 'clearer' | 'shorter' | 'more-formal' | 'fr
 export type Category = 'spelling' | 'grammar' | 'punctuation' | 'style'
 export type Dialect = 'american' | 'british' | 'australian' | 'canadian' | 'indian'
 export type ProviderKind = 'publik' | 'own_key' | 'local' | 'fake'
+/** The style presets of a rewrite (module 08), by the names `settings.json` holds. */
+export type Style = 'own' | 'plain_english' | 'academic' | 'business'
 
 /** One way to resolve a finding. */
 export interface Suggestion {
@@ -193,6 +201,11 @@ export interface Session {
   findings: Finding[]
   dialect: Dialect
   english: boolean
+  /**
+   * Shown in place of the findings list when the text is reliably in another language ("Checks
+   * are available for English only. …"); absent for English.
+   */
+  check_notice?: string
   /** The loading view's provider line per action, while a provider is set up. */
   provider_lines?: Partial<Record<Action, string>>
   /** Whether the last Accept can still be undone. */
@@ -215,6 +228,8 @@ export interface RewriteOutcome {
   unchanged: boolean
   from_cache?: boolean
   provider?: ProviderKind
+  /** The style preset the rewrite used (Fix grammar ignores it). */
+  style?: Style
   /** The tier on publik API, "Your own key · <model>" or "Local · <model>". */
   provider_line: string
   /** What publik API charged, in micro-dollars; absent from the cache and off publik API. */
@@ -246,11 +261,23 @@ export function applyFix(
   })
 }
 
-/** The arguments of one `rewrite` call; Try again sends the same ones again. */
+/**
+ * Add to dictionary on a Spelling finding: its word is added to the personal dictionary and the
+ * session comes back checked again.
+ */
+export function addToDictionary(sessionId: string, findingId: string): Promise<Session> {
+  return invoke<Session>('add_to_dictionary', { session_id: sessionId, finding_id: findingId })
+}
+
+/**
+ * The arguments of one `rewrite` call; Try again sends the same ones again. Without `style` the
+ * rewrite uses the default style of Settings → General.
+ */
 export interface RewriteArgs {
   session_id: string
   action: Action
   instruction?: string
+  style?: Style
   variant: number
 }
 
@@ -303,6 +330,8 @@ export interface Settings {
   version: number
   hotkeys: { check: string }
   check: { dialect: Dialect; disabled_categories: Category[] }
+  /** The style preset a rewrite uses until the popup's selector picks another (module 08). */
+  rewrite?: { default_style: Style }
   providers: {
     chat: ChatChoice | null
     rewrite_quality: RewriteQuality
@@ -417,7 +446,46 @@ export function appPause(paused: boolean): Promise<void> {
   return invoke<void>('app_pause', { paused })
 }
 
-export type SettingsTab = 'general' | 'providers' | 'privacy' | 'about'
+// The personal dictionary (module 08).
+
+/** One word of the personal dictionary and the day (`YYYY-MM-DD`) it was added. */
+export interface DictionaryEntry {
+  term: string
+  added: string
+}
+
+/** What an import did, and the sentence that says so ("Added 3 words, skipped 2."). */
+export interface ImportReport {
+  added: number
+  skipped: number
+  message: string
+}
+
+export function dictionaryList(): Promise<DictionaryEntry[]> {
+  return invoke<DictionaryEntry[]>('dictionary_list')
+}
+
+/** Adds one word; resolves to the new list. Refused with `Duplicate`, `Empty` or `NotOneWord`. */
+export function dictionaryAdd(term: string): Promise<DictionaryEntry[]> {
+  return invoke<DictionaryEntry[]>('dictionary_add', { term })
+}
+
+/** Removes one word; resolves to the new list. */
+export function dictionaryRemove(term: string): Promise<DictionaryEntry[]> {
+  return invoke<DictionaryEntry[]>('dictionary_remove', { term })
+}
+
+/** Adds the words of `text`, one per line; duplicates and lines that are not one word are skipped. */
+export function dictionaryImport(text: string): Promise<ImportReport> {
+  return invoke<ImportReport>('dictionary_import', { text })
+}
+
+/** The dictionary as text: one word per line, sorted. */
+export function dictionaryExport(): Promise<string> {
+  return invoke<string>('dictionary_export')
+}
+
+export type SettingsTab = 'general' | 'providers' | 'privacy' | 'dictionary' | 'about'
 export type ProvidersSection = 'publik' | 'own_key' | 'local'
 
 /** Opens Settings at a tab and, on Providers, a section. */

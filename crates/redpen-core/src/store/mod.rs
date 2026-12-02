@@ -1,5 +1,5 @@
-//! Redpen's files (docs/ARCHITECTURE.md §4): `settings.json` and `secrets.json` in the config
-//! directory, `redpen.db` in the data directory.
+//! Redpen's files (docs/ARCHITECTURE.md §4): `settings.json`, `dictionary.json` and
+//! `secrets.json` in the config directory, `redpen.db` in the data directory.
 //!
 //! The stores never choose a path: the caller passes the directories (the app from Tauri's path
 //! resolver, tests a temporary directory). This module is the only core code that touches the
@@ -8,6 +8,7 @@
 //! never leaves half a file.
 
 pub mod db;
+pub mod dictionary;
 pub mod secrets;
 pub mod settings;
 
@@ -16,6 +17,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 pub use db::{CacheRow, Db, DbError, SentEntry, Swept, Usage, local_day};
+pub use dictionary::{DictError, Dictionary, Entry, ImportReport};
 pub use secrets::{Secrets, SecretsError};
 pub use settings::{Settings, SettingsError};
 

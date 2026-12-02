@@ -1,0 +1,25 @@
+{
+  "findings": [
+    {
+      "id": "0-10-spelling-c84c1a8f",
+      "category": "spelling",
+      "harper_kind": "Spelling",
+      "message": "Did you mean to spell `Zorbleflax` this way?",
+      "span": {
+        "chars": [
+          0,
+          10
+        ],
+        "bytes": [
+          0,
+          10
+        ],
+        "utf16": [
+          0,
+          10
+        ]
+      },
+      "suggestions": []
+    }
+  ]
+}

@@ -197,6 +197,12 @@ first-run card at $0.00; 402 with one link; offline message.
 **Settings**: hotkey conflicts; AltGr rejection on a Polish layout; own key Test; Ollama detection;
 blocklist picker; Clear now; sent log shows the redacted text that was sent.
 
+**Dictionary and styles** (module 08): Add to dictionary on a spelling finding removes it and the
+word is in Settings → Dictionary; Remove brings the finding back; Import… of a text file reports
+what was added and skipped; Export shows the words and saves `redpen-dictionary.txt` (if the
+desktop's web view saves no file, the shown text is the export); the popup's Style selector runs
+the action again; a French paragraph shows the English-only sentence. On Linux X11 as well.
+
 **Plagiarism check** (module 09): a paragraph copied from a Wikipedia article is found, with that
 article as a source; an original paragraph shows nothing found; Copy citation in each style pastes
 the expected text; Open opens the browser; the footer shows the searches and the charge; with only

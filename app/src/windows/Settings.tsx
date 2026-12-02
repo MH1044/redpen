@@ -45,13 +45,16 @@ import {
   isLinux,
   providersReduce,
   settingsTarget,
+  styleOf,
   toggleCategory,
   type ProvidersEffect,
   type ProvidersEvent,
   type ProvidersState,
 } from '../state/settings'
+import StyleSelect from '../components/StyleSelect'
 import Consent from './Consent'
 import FirstRunCard from './FirstRunCard'
+import Dictionary from './settings/Dictionary'
 
 declare global {
   interface Window {
@@ -74,7 +77,7 @@ interface Wallet {
 }
 
 /**
- * The Settings window (docs/PRODUCT.md §5): General, Providers, Privacy and About. Every change
+ * The Settings window (docs/PRODUCT.md §5): General, Providers, Privacy, Dictionary and About. Every change
  * goes through a command, which checks it and saves `settings.json`; the window never sees a key.
  */
 export default function Settings() {
@@ -288,6 +291,7 @@ export default function Settings() {
             <Privacy settings={settings} update={update} />
           </fieldset>
         )}
+        {tab === 'dictionary' && <Dictionary />}
         {tab === 'about' && <About />}
       </section>
     </main>
@@ -385,6 +389,17 @@ function General({
           </label>
         ))}
       </fieldset>
+
+      <h2>Rewriting</h2>
+      <StyleSelect
+        label="Default style"
+        value={styleOf(settings.rewrite?.default_style)}
+        onChange={(style) => void update({ rewrite: { default_style: style } })}
+      />
+      <p className="hint">
+        Clearer, Shorter, More formal, Friendlier and Custom follow this style; you can pick another
+        for one result in the popup. Fix grammar always keeps your own style.
+      </p>
 
       <h2>Redpen</h2>
       <label className="row">

@@ -10,18 +10,49 @@ import type {
   Dialect,
   ProvidersSection,
   SettingsTab,
+  Style,
 } from '../ipc'
 
 /** The default check shortcut (docs/ARCHITECTURE.md §4). */
 export const DEFAULT_HOTKEY = 'Ctrl+Alt+R'
 
-/** Settings' tabs; the Dictionary tab arrives with the personal dictionary. */
+/** Settings' tabs. */
 export const TABS: readonly { id: SettingsTab; label: string }[] = [
   { id: 'general', label: 'General' },
   { id: 'providers', label: 'Providers' },
   { id: 'privacy', label: 'Privacy' },
+  { id: 'dictionary', label: 'Dictionary' },
   { id: 'about', label: 'About' },
 ]
+
+/** The style presets of a rewrite, as the selectors name them (docs/PUBLIK-INTEGRATION.md §6). */
+export const STYLES: readonly { id: Style; label: string }[] = [
+  { id: 'own', label: 'Own' },
+  { id: 'plain_english', label: 'Plain English' },
+  { id: 'academic', label: 'Academic' },
+  { id: 'business', label: 'Business' },
+]
+
+/** `value` when it names a preset, else Own: what a selector shows for a setting or a result. */
+export function styleOf(value: unknown): Style {
+  return STYLES.find((s) => s.id === value)?.id ?? 'own'
+}
+
+/** The name of the file Export saves. */
+export const EXPORT_FILE_NAME = 'redpen-dictionary.txt'
+
+/** Settings → Dictionary with no word yet. */
+export const NO_WORDS = 'Your dictionary is empty.'
+
+/** The entries in the order Settings → Dictionary lists them: by word, without regard to case. */
+export function sortedEntries<T extends { term: string }>(entries: readonly T[]): T[] {
+  return [...entries].sort((a, b) => {
+    const la = a.term.toLowerCase()
+    const lb = b.term.toLowerCase()
+    if (la !== lb) return la < lb ? -1 : 1
+    return a.term < b.term ? -1 : a.term > b.term ? 1 : 0
+  })
+}
 
 const SECTIONS: readonly ProvidersSection[] = ['publik', 'own_key', 'local']
 

@@ -16,6 +16,8 @@
 //! - Module 07: the capture of the desktop Redpen runs on ([`current_platform`]): X11 or Wayland
 //!   on Linux, where the check shortcut is bound through the desktop portal on Wayland; settings
 //!   start from the platform's defaults.
+//! - Module 08: the personal dictionary (`dictionary.json`, [`commands::dictionary`]), read at
+//!   start so the checker knows its words, and the style preset a rewrite takes.
 
 pub mod commands;
 pub mod hotkeys;
@@ -44,6 +46,7 @@ use redpen_core::store::{Db, Settings};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, Wry};
 
 use commands::CommandError;
+use commands::dictionary::DictionaryService;
 use commands::settings::SettingsService;
 use publik::{PublikOptions, PublikService, SharedSettings};
 use resolver::RedpenResolver;
@@ -79,6 +82,8 @@ pub struct AppState {
     pub sessions: Arc<Sessions>,
     /// Settings, the hotkeys and the own key.
     pub settings: Arc<SettingsService>,
+    /// The personal dictionary (`dictionary.json`), whose words the checker knows.
+    pub dictionary: Arc<DictionaryService>,
     /// The clock (this month's usage).
     pub clock: Arc<dyn Clock>,
     /// A press of the shortcut is still capturing.
@@ -325,6 +330,12 @@ fn app_state(
         clock.clone(),
         sleeper,
     ));
+    // Read before the checker is first built, so the first popup already knows the words.
+    let dictionary = Arc::new(DictionaryService::new(
+        config_dir,
+        sessions.clone(),
+        clock.clone(),
+    ));
     let settings_service = SettingsService::new(
         settings.clone(),
         config_dir,
@@ -346,6 +357,7 @@ fn app_state(
         ai,
         sessions,
         settings: Arc::new(settings_service),
+        dictionary,
         clock,
         capturing: AtomicBool::new(false),
     }
@@ -422,6 +434,12 @@ pub fn run(mode: Mode) {
             commands::session::copy_result,
             commands::session::undo_last_replace,
             commands::session::close_session,
+            commands::dictionary::dictionary_list,
+            commands::dictionary::dictionary_add,
+            commands::dictionary::dictionary_remove,
+            commands::dictionary::dictionary_import,
+            commands::dictionary::dictionary_export,
+            commands::dictionary::add_to_dictionary,
             commands::settings::settings_get,
             commands::settings::settings_update,
             commands::settings::own_key_save,

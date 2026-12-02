@@ -14,6 +14,9 @@ Building from source (see `README.md`) gives:
   on Linux with X11; on Linux with Wayland you copy the text first and paste the result yourself
   ("Reading and replacing a selection on Linux", below);
 - a welcome window the first time Redpen starts, and a Settings window (below);
+- a personal dictionary of words Harper leaves alone, style presets for rewrites, and an honest
+  answer for text that is not English ("Your dictionary, style presets and other languages",
+  below);
 - the `redpen` command-line tool, which checks a text on this computer (below), sends one
   message to an AI provider when you ask it to (below), rewrites a text with one of the six
   actions (below), answers `redpen --version --json` with
@@ -578,8 +581,113 @@ check shortcut is off." Everything else in Settings still works there.
 The clipboard is reached through the desktop's X11 compatibility layer (XWayland), which the
 common desktops run by default.
 
+## Your dictionary, style presets and other languages
+
+### Your dictionary
+
+Harper flags a word it does not know as a spelling finding: a name, a product, a term of your
+trade. Your personal dictionary holds the words it should leave alone.
+
+**From the popup.** Every Spelling finding has an **Add to dictionary** button beside its fixes
+(and on its own when Harper has no fix to offer). Press it and the word under the finding goes
+into your dictionary, the text is checked again, and the finding is gone, here and in every later
+check. The other categories have no such button: a grammar finding is not about a word.
+
+**In Settings → Dictionary** you see your words in alphabetical order, each with **Remove**; a
+field with **Add** for a new word; and **Import…** and **Export**. Removing a word makes Harper
+flag it again from the next check on.
+
+An entry is one word: letters, digits, apostrophes and hyphens (`Kubernetes`, `co-op`, `O'Neill`,
+`B2B`), with no spaces. Capitals matter to the list, so `Redpen` and `redpen` are two entries.
+Settings says what is wrong with a word it will not take:
+
+| You typed | Message |
+|---|---|
+| a word that is already there | That word is already in your dictionary. |
+| nothing | A dictionary entry needs a word. |
+| `red pen`, `C++`, `a.b` | A dictionary entry is one word. |
+
+**Import and export** use plain UTF-8 text with one word per line. On the way in, blank lines and
+lines starting with `#` are ignored, and a line that is already in your dictionary or is not one
+word is skipped. Importing a file that holds
+
+```text
+# names
+Redpen
+Siobhán
+Kubernetes
+Redpen
+red pen
+```
+
+into an empty dictionary answers "Added 3 words, skipped 2." **Export** shows your words in the
+window, to copy, and offers them as the file `redpen-dictionary.txt`: every word on its own
+line, sorted without regard to capitals (`Kubernetes`, `Redpen`, `Siobhán`), ready to import on
+another computer. Importing never removes a word.
+
+The dictionary is the file `dictionary.json` in Redpen's settings folder, next to
+`settings.json`, with the day each word was added. It never leaves this computer: Harper checks
+here, and no rewrite sends your dictionary anywhere. If a newer Redpen wrote the file, this one
+reads it but changes nothing, and says "The dictionary was written by a newer Redpen."
+
+**On the command line**, `redpen check --dictionary words.txt note.txt` checks with the words of
+a file in the same one-word-per-line format. For a `note.txt` that holds `Zorbleflax is here.`,
+`redpen check note.txt` reports one finding, a Spelling finding on `Zorbleflax` with the message
+"Did you mean to spell `Zorbleflax` this way?"; with a `words.txt` that holds `Zorbleflax` it
+prints
+
+```json
+{"findings":[]}
+```
+
+### Style presets
+
+Clearer, Shorter, More formal, Friendlier and Custom can follow a style:
+
+| Preset | What the rewrite is asked for |
+|---|---|
+| Own (the default) | Keep the author's own style. |
+| Plain English | Plain English: short sentences, everyday words, active voice, no jargon. |
+| Academic | Academic: precise and formal, no contractions, hedged only where the text hedges. |
+| Business | Business: concise and courteous, the request or decision first, no filler. |
+
+**Settings → General → Default style** sets the preset every rewrite starts with. In the popup,
+the result of a rewrite has a **Style** selector under the changes: pick another preset and the
+same action runs again in that style (one more request, at the usual price, unless Redpen
+remembers the answer). **Another version** and **Try again** keep the style you picked. The next
+selection starts from your default again.
+
+**Fix grammar** takes no style: it fixes mistakes and keeps your own way of writing, so its
+result shows no selector and its request is the same whatever the default is.
+
+On the command line, `--style` takes `own`, `plain-english`, `academic` or `business`:
+
+```sh
+redpen prompt --action clearer --style plain-english note.txt
+```
+
+prints the request with "Style: Plain English: short sentences, everyday words, active voice, no
+jargon." in its instructions, and sends nothing. Any other name is refused: `Unknown style
+"formal". Use own, plain-english, academic or business.`
+
+### Text in other languages
+
+Harper checks English only. When your selection is in another language, the popup says so in
+place of the findings:
+
+> Checks are available for English only. Rewrites work in your text's language.
+
+The six rewrite buttons work as usual, and the rewrite is asked to keep your language: for a
+French paragraph the request says "Use standard French spelling." where an English one names
+your dialect ("Use British English spelling."). If the answer comes back in another language all
+the same, the result carries the warning of "Rewriting a text" above ("The answer is in English,
+but your text is in French.") and Enter does not accept it.
+
+Redpen decides the language on this computer, from the text itself, and only when the text has
+at least 40 characters and the language is clear. A shorter selection, or one whose language is
+not clear, is treated as English: it is checked, and a rewrite names your dialect.
+
 ## Coming next
 
-In the order of `docs/ROADMAP.md`: the personal dictionary and style presets (with
-Settings → Dictionary), the plagiarism check, and installers (with starting with the computer and
-the update check).
+In the order of `docs/ROADMAP.md`: the plagiarism check, and installers (with starting with the
+computer and the update check).

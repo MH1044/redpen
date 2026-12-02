@@ -804,9 +804,10 @@ describe('Welcome', () => {
 // Bullet 18 and the Settings window.
 
 describe('Settings', () => {
-  it('s: has the tabs General, Providers, Privacy and About, and no Dictionary tab yet', async () => {
+  // The Dictionary tab arrived with the personal dictionary (module 08).
+  it('s: has the tabs General, Providers, Privacy, Dictionary and About', async () => {
     render(createElement(Settings))
-    for (const name of ['General', 'Providers', 'Privacy', 'About']) {
+    for (const name of ['General', 'Providers', 'Privacy', 'Dictionary', 'About']) {
       await waitFor(() =>
         expect(
           screen.queryAllByRole('tab', { name }).length +
@@ -814,8 +815,6 @@ describe('Settings', () => {
         ).toBeGreaterThan(0),
       )
     }
-    expect(screen.queryAllByRole('tab', { name: 'Dictionary' })).toHaveLength(0)
-    expect(screen.queryAllByRole('button', { name: 'Dictionary' })).toHaveLength(0)
   })
 
   it('t18: Consent in Settings shows the same strings and buttons as in the popup, and no Try again', async () => {
@@ -890,8 +889,10 @@ describe('Settings', () => {
     answer('settings_get', reply({ ...SETTINGS, read_only: true }))
     render(createElement(Settings))
     await seeText(NEWER)
-    const dialect = screen.getByRole('combobox')
-    expect(dialect).toBeDisabled()
+    // The dialect and, from module 08, the default style.
+    const selects = screen.getAllByRole('combobox')
+    expect(selects).toHaveLength(2)
+    for (const select of selects) expect(select).toBeDisabled()
     expect(button('Change shortcut')).toBeDisabled()
     for (const box of screen.getAllByRole('checkbox')) expect(box).toBeDisabled()
 

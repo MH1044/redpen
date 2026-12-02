@@ -123,14 +123,12 @@ pub fn parse(name: &str, args: &[String], with_provider: bool) -> Result<Rewrite
     })
 }
 
-/// A `--style` value. Only `own` until style presets arrive.
+/// A `--style` value: `own`, `plain-english`, `academic` or `business` (the names with
+/// underscores are taken too).
 fn parse_style(value: &str) -> Result<Style, Failure> {
-    match value {
-        "own" => Ok(Style::Own),
-        other => Err(Failure::usage(format!(
-            "Unknown style \"{other}\". Only own is available in this version."
-        ))),
-    }
+    value
+        .parse::<Style>()
+        .map_err(|e| Failure::usage(e.to_string()))
 }
 
 /// A refusal or an AI error: `{"error": {...}}` on standard output, the message on standard
@@ -295,12 +293,29 @@ mod tests {
             fail(&["--action", "rephrase", "in.txt"], false),
             "Unknown action \"rephrase\". Use fix-grammar, clearer, shorter, more-formal, friendlier or custom."
         );
+        assert_eq!(opts.style, Style::Own);
+        for (name, style) in [
+            ("own", Style::Own),
+            ("plain-english", Style::PlainEnglish),
+            ("plain_english", Style::PlainEnglish),
+            ("academic", Style::Academic),
+            ("business", Style::Business),
+        ] {
+            let opts = parse(
+                "prompt",
+                &args(&["--action", "clearer", "--style", name, "in.txt"]),
+                false,
+            )
+            .unwrap();
+            assert_eq!(opts.style, style, "{name}");
+            assert_eq!(opts.request("x".into()).style, style);
+        }
         assert_eq!(
             fail(
-                &["--action", "clearer", "--style", "academic", "in.txt"],
+                &["--action", "clearer", "--style", "formal", "in.txt"],
                 false
             ),
-            "Unknown style \"academic\". Only own is available in this version."
+            "Unknown style \"formal\". Use own, plain-english, academic or business."
         );
         assert_eq!(
             fail(

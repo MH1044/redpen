@@ -20,6 +20,7 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 
 use super::prompts::{self, Prompt};
+pub use super::styles::Style;
 use crate::check::Dialect;
 use crate::provider::Feature;
 
@@ -142,47 +143,6 @@ impl FromStr for Action {
     }
 }
 
-/// A style preset (`{style}`). Only `Own` is offered until style presets arrive (module 08); the
-/// others already have their sentences from docs/PUBLIK-INTEGRATION.md §6.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Style {
-    #[default]
-    Own,
-    PlainEnglish,
-    Academic,
-    Business,
-}
-
-impl Style {
-    /// The snake-case name the cache input holds: `own`, `plain_english`, `academic`,
-    /// `business`.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Style::Own => "own",
-            Style::PlainEnglish => "plain_english",
-            Style::Academic => "academic",
-            Style::Business => "business",
-        }
-    }
-
-    /// The `{style}` value.
-    pub fn sentence(self) -> &'static str {
-        match self {
-            Style::Own => "Keep the author's own style.",
-            Style::PlainEnglish => {
-                "Plain English: short sentences, everyday words, active voice, no jargon."
-            }
-            Style::Academic => {
-                "Academic: precise and formal, no contractions, hedged only where the text hedges."
-            }
-            Style::Business => {
-                "Business: concise and courteous, the request or decision first, no filler."
-            }
-        }
-    }
-}
-
 /// The `{dialect_name}` value: `British English` and so on.
 pub fn dialect_name(d: Dialect) -> &'static str {
     match d {
@@ -191,6 +151,17 @@ pub fn dialect_name(d: Dialect) -> &'static str {
         Dialect::Australian => "Australian English",
         Dialect::Canadian => "Canadian English",
         Dialect::Indian => "Indian English",
+    }
+}
+
+/// The `{dialect_name}` value for a text in `language` ([`crate::lang::detect`]'s answer): the
+/// dialect's name when no language is reliably detected or it is English (`British English`),
+/// otherwise `standard <Language>` (`standard French`), so a rewrite keeps the spelling of the
+/// language the text is in.
+pub fn dialect_name_for(d: Dialect, language: Option<&str>) -> String {
+    match language {
+        Some(language) if language != crate::lang::ENGLISH => format!("standard {language}"),
+        _ => dialect_name(d).to_string(),
     }
 }
 
@@ -288,6 +259,19 @@ mod tests {
         assert_eq!(
             serde_json::to_value(Style::PlainEnglish).unwrap(),
             serde_json::json!("plain_english")
+        );
+        assert_eq!(dialect_name_for(Dialect::British, None), "British English");
+        assert_eq!(
+            dialect_name_for(Dialect::British, Some("English")),
+            "British English"
+        );
+        assert_eq!(
+            dialect_name_for(Dialect::British, Some("French")),
+            "standard French"
+        );
+        assert_eq!(
+            dialect_name_for(Dialect::American, Some("German")),
+            "standard German"
         );
         let names: Vec<&str> = Dialect::ALL.iter().map(|d| dialect_name(*d)).collect();
         assert_eq!(

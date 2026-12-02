@@ -11,6 +11,7 @@ use super::{Accepts, fail, parse, print, read_text, refused};
 pub const ACCEPTS: Accepts = Accepts {
     disable: false,
     runs: false,
+    dictionary: false,
 };
 
 #[derive(Serialize)]
