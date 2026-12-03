@@ -1,0 +1,1 @@
+{"args": ["plagiarism", "--provider", "fake", "--recording", "../t07-two-found-one-similar/recording.json", "--style", "apa7", "--accessed", "2026-10-26", "../t07-two-found-one-similar/input.txt"], "exit": 0}

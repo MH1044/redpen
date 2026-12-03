@@ -250,9 +250,11 @@ Tauri commands (`app/src/ipc.ts` wraps each; errors are serialised `{kind, messa
 | `plagiarism_check` (module 09) | `session_id` | `PlagiarismReport {sentences[], summary, provider_line, charge_micros?, stopped_after?, stop?}` | `PlagiarismError` (`TooFew`, `TooMany`), `NeedsSearchConsent`, `NeedsSearchProvider` |
 | `search_consent_info` / `search_choose` (module 09) | none / `"publik" \| "own_key"` | `SearchConsentInfo {title, data_path, disclosure?, cost_line}` / `ConnectOutcome` or `()` | `ProvisionFailed`, `NoAppToken` |
 | `plagiarism_retry_failed` / `copy_citation` (module 09) | `session_id` / `session_id, result_id, style` | `PlagiarismReport` / `()` | as above / `ClipboardBusy` |
+| `plagiarism_cancel` / `copy_link` / `open_result` (module 09) | `session_id` / `session_id, result_id` / `session_id, result_id` | `()` (Open hands the result's address to the system browser; the interface names a result, never an address) | none / `ClipboardBusy` / `Invalid` |
 | `search_key_save` / `search_key_clear` (module 09) | `{key}` / none | `()` | `Invalid` |
 
-Events from core to UI: `popup://open {session_id}`, `status://publik {PublikStatus}`.
+Events from core to UI: `popup://open {session_id}`, `status://publik {PublikStatus}`,
+`plagiarism_progress {session_id, done, total, provider}` (module 09).
 
 CLI `redpen` (golden tests and the maintainer's scripts; never provisions Publik):
 `--version --json`; `chat --provider P [--recording R] --message S`; `check [--dialect D] [--disable C]... [--dictionary WORDS] FILE`; `fix-all [--dialect D] FILE`;
@@ -261,7 +263,9 @@ CLI `redpen` (golden tests and the maintainer's scripts; never provisions Publik
 fake|local|own-key|publik-env [--recording R] FILE`; `prompt --action A [--dialect D] [--style S]
 [--instruction S] [--redact] FILE` (prints the request body exactly as sent, after redaction); `redact FILE`;
 `diff OLD NEW`; `plagiarism (--plan-only | --provider fake|publik-env|own-key-env [--recording R])
-[--style S] FILE` (module 09; `own-key-env` reads `REDPEN_SEARCH_KEY`).
+[--style S] [--accessed YYYY-MM-DD] FILE` (module 09; `own-key-env` reads `REDPEN_SEARCH_KEY`);
+`eval-plagiarism [--provider P] [--recording R] CORPUS` (the `eval-plagiarism` gate's
+measurement, module 09).
 
 ## 6. Core algorithms
 

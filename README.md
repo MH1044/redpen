@@ -9,7 +9,11 @@ check that needs the web.
 Ctrl+Alt+R, and a popup next to the text shows Harper's findings, checked on this computer, with
 one-click fixes; Fix grammar, Clearer, Shorter, More formal, Friendlier and Custom rewrite it
 through publik API, your own key or a local model (Ollama), and show a word diff to Accept, Copy,
-Undo or ask for Another version, all from the keyboard. A spelling finding on a word you use can be
+Undo or ask for Another version, all from the keyboard. **Plagiarism check** searches the web for
+at most eight short phrases of the selection, through publik API or your own Brave Search API key,
+and shows which sentences already appear there, with their sources and a citation to copy in APA,
+MLA or Chicago style; it compares search result snippets on this computer and never opens a
+result page. A spelling finding on a word you use can be
 added to your personal dictionary with one click, and the dictionary is managed, imported and
 exported as text in Settings; rewrites can follow a style preset (Plain English, Academic or
 Business); and for text in another language the popup says that checks are for English only,
@@ -21,8 +25,9 @@ answer is checked before it is shown. The capture reads the selection through th
 refuses password fields, password managers and windows running as administrator before any key
 is sent, and puts the clipboard back as it was. The publik API set-up is built and tested against
 a fake server; live calls wait for the project's app token. The command-line tool runs the same
-check (`redpen check`, `redpen fix-all`) and rewrite (`redpen rewrite`) on a text file, and
-`redpen chat` sends one message to your own key or a local model. On Linux with Wayland the
+check (`redpen check`, `redpen fix-all`), rewrite (`redpen rewrite`) and plagiarism check
+(`redpen plagiarism`) on a text file, and `redpen chat` sends one message to your own key or a
+local model. On Linux with Wayland the
 desktop does not let an app read another app's selection or type into it, so there you copy the
 text first (Ctrl+C), press the shortcut, and paste the result yourself (Ctrl+V); Redpen says so
 where it applies. `docs/ROADMAP.md` lists what comes next, in order;
@@ -127,6 +132,19 @@ and any warnings as JSON; `prompt` prints the exact request a rewrite would send
 `redact` shows what `--redact` replaces with markers. `redpen diff old.txt new.txt` prints the word
 diff of two files. `docs/HANDBOOK.md` has examples.
 
+To see what a plagiarism check of a text file would search, and to run it:
+
+```sh
+cargo run -q -p redpen-cli -- plagiarism --plan-only essay.txt
+cargo run -q -p redpen-cli -- plagiarism --provider own-key-env --style apa7 essay.txt
+```
+
+`--plan-only` prints each sentence with the phrase that would be searched for it (or why it would
+not be) and sends nothing. With a provider it also prints the report: `own-key-env` reads a Brave
+Search API key from `REDPEN_SEARCH_KEY`, `publik-env` your publik API key from `PUBLIK_API_KEY`
+(one cent a search, at most eight). `--style apa7`, `mla9` or `chicago18` adds a citation to each
+source. A text under 40 or over 1,500 words is refused with exit code 1.
+
 The Windows capture tests type real keys into a helper window and replace the clipboard, so they
 run only when asked, on a computer with nothing else open (`docs/TESTING.md` §6). Without the
 variable they skip:
@@ -155,7 +173,9 @@ PowerShell: `powershell -File scripts/gates.ps1 check-speed`.
 Maintainer only, and it spends money (about $0.44 on publik API): `sh scripts/gates.sh
 eval-rewrite` measures Fix grammar's edit ratio and guard warnings on a hundred sentences that each
 need a one-word fix, and language keeping on forty paragraphs in eight languages. It prints the number of calls and the
-tiers and asks before sending anything.
+tiers and asks before sending anything. `sh scripts/gates.sh eval-plagiarism` (at most $0.80) runs
+a plagiarism check on each essay of the module 09 corpus and measures how many quoted sentences
+are found and how many original ones are flagged; it asks the same way.
 
 ## Repository
 

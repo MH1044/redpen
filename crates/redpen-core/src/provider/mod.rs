@@ -10,7 +10,9 @@
 //! For publik API (module 03): the tier rule ([`tier`]), the idempotency key every chat call
 //! carries ([`idempotency_key`]), the mapping of its errors ([`publik_errors`]), the
 //! [`ProviderResolver`] the app implements over Settings and the credential ([`resolver`]), and
-//! the web search answer ([`search`]).
+//! the web search answer ([`search`]). Module 09 adds the two search providers behind
+//! [`SearchProvider`] (publik API and the user's own Brave Search API key), the rule that picks
+//! one ([`resolve_search`]) and the search cache, usage and sent-log entries the client keeps.
 
 pub mod cache;
 pub mod client;
@@ -36,7 +38,10 @@ pub use publik_errors::{map_publik_error, top_up_url_from_402};
 pub use resolved::{ProviderKind, ResolvedProvider};
 pub use resolver::{FixedResolver, ProviderResolver};
 pub use retry::RETRY_DELAYS;
-pub use search::{SearchError, SearchOutcome, SearchResult};
+pub use search::{
+    BraveSearch, PublikSearch, SearchError, SearchKind, SearchOutcome, SearchProvider,
+    SearchResult, SearchRoute, resolve_search,
+};
 pub use secrecy::{ExposeSecret, SecretString};
 pub use tier::{ClaimState, RewriteQuality, TierContext, publik_tier};
 
@@ -52,6 +57,9 @@ pub enum Feature {
     Custom,
     /// A provider's Test button, and the command line's `chat`.
     Test,
+    /// One web search of a plagiarism check (module 09). It has no tier: a search is not a
+    /// chat call.
+    Plagiarism,
 }
 
 impl Feature {
@@ -64,6 +72,7 @@ impl Feature {
             Feature::Friendlier => "friendlier",
             Feature::Custom => "custom",
             Feature::Test => "test",
+            Feature::Plagiarism => "plagiarism",
         }
     }
 }
@@ -201,6 +210,7 @@ mod tests {
             Feature::Friendlier,
             Feature::Custom,
             Feature::Test,
+            Feature::Plagiarism,
         ];
         for f in all {
             assert_eq!(
@@ -210,6 +220,7 @@ mod tests {
         }
         assert_eq!(Feature::MoreFormal.as_str(), "more-formal");
         assert_eq!(Feature::FixGrammar.to_string(), "fix-grammar");
+        assert_eq!(Feature::Plagiarism.as_str(), "plagiarism");
     }
 
     #[test]

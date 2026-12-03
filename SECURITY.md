@@ -31,8 +31,7 @@ that ignore synthetic keyboard input.
 
 This is the complete list (`docs/ARCHITECTURE.md` §8). Nothing else contacts the network, and
 tests over the fake transport prove that a check-only session makes no request at all. Each call
-arrives with the module named; at version 0.1.0 the provider tests and the publik housekeeping
-exist, and nothing in the app sends a chat call or a web search yet.
+arrives with the module named; at version 0.1.0 everything but the update check exists.
 
 1. **Chat calls** to the chosen provider (module 04): `POST {publik API | your own key | local}/chat/completions`.
 2. **Publik housekeeping** (module 03): `POST /installs` after consent, `POST /installs/revoke` on
@@ -48,6 +47,14 @@ exist, and nothing in the app sends a chat call or a web search yet.
    `POST {publik API}/search`, or `GET https://api.search.brave.com/res/v1/web/search` with your
    own Brave Search API key; at most 8 per check, each a quoted phrase of at most 12 words.
    Opening a result hands its URL to the system browser; Redpen never fetches a result page.
+   The publik request is a JSON body of exactly `{"q", "count"}` with the key in the
+   `Authorization` header only, sent once and never retried. The Brave request carries the
+   phrase and the count in its query string (that is the vendor's interface) and the key in the
+   `X-Subscription-Token` header only; it is tried again at most twice, on a timeout, a 429 or a
+   5xx. A phrase never overlaps an email, a phone number, an IBAN, a card number or a run of 8
+   or more digits (invariant 13), and the Test of the search key searches for the word `redpen`.
+   The interface names a result by an id; only the shell holds its address, and hands the
+   browser nothing but an `http` or `https` address.
 5. **Update check** (module 10): one `GET` of the public releases feed, carrying nothing but the
    request and a `User-Agent` of `Redpen/<version>`; off in development builds; switchable off in
    Settings.
@@ -75,12 +82,16 @@ telemetry (ADR-0010).
   on Linux, mode 0600) is written only by the publik module; Disconnect removes the key from it
   and keeps the install id. `status.json` in the data directory holds the balance and usage, never
   the key.
+- Your own Brave Search API key (Settings → Providers → Web search) is kept in `secrets.json`
+  beside your own AI key, rides only in the `X-Subscription-Token` header of a search, and comes
+  back to the interface only as "a key is saved".
 - Keys never appear in error messages, the status object, events, or anything the interface
   receives. The test suite scans every one of them for a fake key, and a secret header's debug
   output is `***`.
 - Logs (`logs/redpen-YYYY-MM-DD.log`, seven days) record event names, durations, sizes in bytes,
   error kinds and HTTP status codes. Never document text, keys, balances, window titles, process
-  names or URLs with query strings.
+  names or URLs with query strings. A plagiarism check logs how many searches it sent and how
+  many came from the cache: never a searched phrase, a result's address or a key.
 
 ## Reporting a vulnerability
 

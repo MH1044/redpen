@@ -11,9 +11,11 @@ import type {
   ProvidersSection,
   RewriteArgs,
   RewriteOutcome,
+  SearchConsentInfo,
   Session,
   Style,
 } from '../ipc'
+import { NEEDS_SEARCH_PROVIDER } from './plagiarism'
 
 export type { Action, ConnectOutcome, ConsentInfo, RewriteOutcome, Session, Style }
 
@@ -63,6 +65,11 @@ export function shownStyle(retry: RewriteArgs, outcome: RewriteOutcome): Style {
  * names no style, so the default style of Settings → General applies.
  * `banner` is the first-run card shown above a result when publik API was just set up with a
  * balance. `customOpen` shows the instruction field of Custom.
+ *
+ * Module 09 adds `plagiarism` (the check running, then its report; its own state is the reducer
+ * of `state/plagiarism.ts`) and `search-consent` (the first press of Plagiarism check with no web
+ * search set up). The first-run card serves both: its `pending` is the rewrite action or
+ * `plagiarism`, and Try again sends whichever it was.
  */
 export type PopupState =
   | { view: 'check'; session: Session; customOpen?: boolean }
@@ -91,10 +98,13 @@ export type PopupState =
   | {
       view: 'first-run'
       session: Session
-      pending: Action
+      pending: Action | 'plagiarism'
       card: FirstRunCard
-      retry: RewriteArgs
+      /** The rewrite to send again; absent when the pending action is the plagiarism check. */
+      retry?: RewriteArgs
     }
+  | { view: 'plagiarism'; session: Session }
+  | { view: 'search-consent'; session: Session; info: SearchConsentInfo | null }
   | {
       view: 'error'
       session: Session
@@ -115,6 +125,14 @@ export type PopupEvent =
   /** The result view's style selector. */
   | { type: 'style'; style: Style }
   | { type: 'consent'; choice: 'publik' | 'own_key' | 'local' }
+  /** The Plagiarism check button (key 7). */
+  | { type: 'plagiarism' }
+  /** `plagiarism_check` could not start; `NeedsSearchConsent` carries the consent's strings. */
+  | { type: 'plagiarism-failed'; error: UiError }
+  /** A button of the search consent, or **Use my own search key** on the first-run card. */
+  | { type: 'search-consent'; choice: 'publik' | 'own_key' }
+  /** `search_choose("publik")` on a computer already set up: the check runs now. */
+  | { type: 'search-chosen' }
   | { type: 'connected'; outcome: ConnectOutcome }
   | { type: 'connect-failed'; error: UiError }
   | { type: 'command-failed'; error: UiError }
@@ -133,7 +151,10 @@ export type Effect =
   | { call: 'accept'; args: { session_id: string; result_id?: string } }
   | { call: 'copy_result'; args: { session_id: string; result_id?: string } }
   | { call: 'publik_connect' }
-  | { call: 'open_settings'; tab: 'providers'; section?: 'own_key' | 'local' }
+  | { call: 'open_settings'; tab: 'providers'; section?: 'own_key' | 'local' | 'search' }
+  | { call: 'plagiarism_check'; args: { session_id: string } }
+  | { call: 'plagiarism_cancel'; args: { session_id: string } }
+  | { call: 'search_choose'; choice: 'publik' }
   | { call: 'open_account_link'; kind: LinkKind }
   | { call: 'close_session'; session_id: string }
 
@@ -177,6 +198,7 @@ const IN_SETTINGS: Record<string, ProvidersSection | null> = {
   LocalNotRunning: 'local',
   LocalNoModel: 'local',
   LocalNotLocal: 'local',
+  NeedsSearchProvider: 'search',
 }
 
 /**
@@ -275,6 +297,23 @@ function accountIn(state: PopupState): Step {
   return kind ? { state, effects: [{ call: 'open_account_link', kind }] } : stay(state)
 }
 
+/** The plagiarism view, with the effect that runs the check. */
+function runPlagiarism(state: PopupState): Step {
+  const session_id = state.session.id
+  return {
+    state: { view: 'plagiarism', session: state.session },
+    effects: [{ call: 'plagiarism_check', args: { session_id } }],
+  }
+}
+
+/** Leaving the plagiarism view: a check still running sends no further search. */
+function leavePlagiarism(state: PopupState): Step {
+  return {
+    state: { view: 'check', session: state.session },
+    effects: [{ call: 'plagiarism_cancel', args: { session_id: state.session.id } }],
+  }
+}
+
 /** An action pressed: Custom without an instruction opens its field; the others run at once. */
 function runAction(state: PopupState, action: Action, instruction?: string): Step {
   if (state.view !== 'check' && state.view !== 'result' && state.view !== 'error') {
@@ -286,17 +325,23 @@ function runAction(state: PopupState, action: Action, instruction?: string): Ste
   return load(state, argsFor(state.session, action, instruction))
 }
 
-/** The keyboard (Design notes): 1 to 6, Enter, Ctrl+Enter, Ctrl+Shift+C, Escape. */
+/** The keyboard (Design notes): 1 to 6, 7 (Plagiarism check), Enter, Ctrl+Enter, Ctrl+Shift+C, Escape. */
 function onKey(state: PopupState, e: Extract<PopupEvent, { type: 'key' }>): Step {
   // Escape goes back (from loading it stops waiting), and closes from the check view.
   if (e.key === 'Escape') {
+    if (state.view === 'plagiarism') return leavePlagiarism(state)
     if (state.view !== 'check') return backToCheck(state)
     return state.customOpen ? backToCheck(state) : closeEffect(state)
   }
   // The instruction field keeps its own keys: digits type, Enter runs Custom from the field.
   if (e.inInstruction) return stay(state)
   if (!e.ctrl && /^[1-6]$/.test(e.key)) {
+    // The plagiarism view and the search consent have no rewrite buttons.
+    if (state.view === 'plagiarism' || state.view === 'search-consent') return stay(state)
     return runAction(state, ACTIONS[Number(e.key) - 1])
+  }
+  if (!e.ctrl && e.key === '7') {
+    return state.view === 'check' ? runPlagiarism(state) : stay(state)
   }
   if (e.key === 'Enter') return acceptIn(state, e.ctrl)
   if (e.ctrl && e.shift && e.key.toLowerCase() === 'c') return copyIn(state)
@@ -375,7 +420,47 @@ export function reduce(state: PopupState, event: PopupEvent): Step {
     case 'account':
       return accountIn(state)
 
+    case 'plagiarism':
+      return state.view === 'check' ? runPlagiarism(state) : stay(state)
+
+    case 'plagiarism-failed':
+      // The first press with no web search set up: the search consent, and nothing is sent.
+      // Any other error is shown by the plagiarism view itself.
+      if (state.view !== 'plagiarism' || event.error.kind !== 'NeedsSearchConsent') {
+        return stay(state)
+      }
+      return stay({
+        view: 'search-consent',
+        session: state.session,
+        info: (event.error.consent as SearchConsentInfo | undefined) ?? null,
+      })
+
+    case 'search-consent': {
+      const pendingSearch = state.view === 'first-run' && state.pending === 'plagiarism'
+      if (state.view !== 'search-consent' && !pendingSearch) return stay(state)
+      if (event.choice === 'own_key') {
+        return { state, effects: [{ call: 'open_settings', tab: 'providers', section: 'search' }] }
+      }
+      // On the first-run card the computer is set up already.
+      if (state.view !== 'search-consent') return stay(state)
+      return { state, effects: [{ call: 'search_choose', choice: 'publik' }] }
+    }
+
+    case 'search-chosen':
+      return state.view === 'search-consent' ? runPlagiarism(state) : stay(state)
+
     case 'connected': {
+      if (state.view === 'search-consent') {
+        // publik API was just set up for the search: with a balance the check runs at once; at
+        // $0.00 it is not sent, and the first-run card shows with Try again.
+        if (event.outcome.run_pending) return runPlagiarism(state)
+        return stay({
+          view: 'first-run',
+          session: state.session,
+          pending: 'plagiarism',
+          card: event.outcome,
+        })
+      }
       if (state.view !== 'consent' && state.view !== 'error') return stay(state)
       if (!state.retry) return backToCheck(state)
       if (event.outcome.run_pending) return load(state, state.retry, event.outcome)
@@ -389,6 +474,9 @@ export function reduce(state: PopupState, event: PopupEvent): Step {
     }
 
     case 'connect-failed':
+      if (state.view === 'search-consent') {
+        return stay({ view: 'error', session: state.session, error: event.error })
+      }
       if (state.view !== 'consent' && state.view !== 'error' && state.view !== 'first-run') {
         return stay(state)
       }
@@ -400,6 +488,9 @@ export function reduce(state: PopupState, event: PopupEvent): Step {
       })
 
     case 'try-again':
+      if (state.view === 'first-run' && state.pending === 'plagiarism') {
+        return runPlagiarism(state)
+      }
       if (
         (state.view === 'error' || state.view === 'first-run' || state.view === 'consent') &&
         state.retry
@@ -414,6 +505,15 @@ export function reduce(state: PopupState, event: PopupEvent): Step {
 
     case 'back':
     case 'cancel':
+      if (state.view === 'plagiarism') return leavePlagiarism(state)
+      // Cancel on the search consent: the check says what it needs, and nothing is sent.
+      if (state.view === 'search-consent' && event.type === 'cancel') {
+        return stay({
+          view: 'error',
+          session: state.session,
+          error: { kind: 'NeedsSearchProvider', message: NEEDS_SEARCH_PROVIDER },
+        })
+      }
       return state.view === 'check' ? stay(state) : backToCheck(state)
 
     case 'accept':

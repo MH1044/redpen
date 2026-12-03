@@ -1,6 +1,7 @@
 //! Settings commands (docs/ARCHITECTURE.md §5): `settings_get`, `settings_update`,
-//! `own_key_save`, `own_key_clear`, `provider_test`, `local_models`, `usage_month`,
-//! `sent_log_list`, `sent_log_clear`, `cache_clear` and `app_pause`.
+//! `own_key_save`, `own_key_clear`, `search_key_save`, `search_key_clear` (module 09),
+//! `provider_test`, `local_models`, `usage_month`, `sent_log_list`, `sent_log_clear`,
+//! `cache_clear` and `app_pause`.
 //!
 //! The rules are in [`SettingsService`], without Tauri, so tests drive it with a fake hotkey
 //! registrar and keyboard layout: a patch is merged into the settings and checked; a new check
@@ -40,6 +41,9 @@ pub const NOTHING_TO_TEST: &str = "There is nothing to test for that provider.";
 pub const KEY_NOT_SAVED: &str = "Your key could not be saved.";
 /// `own_key_clear` when `secrets.json` cannot be written.
 pub const KEY_NOT_REMOVED: &str = "Your key could not be removed.";
+/// `search_key_save` and `search_key_clear` when `secrets.json` cannot be written.
+pub const SEARCH_KEY_NOT_SAVED: &str = "Your search key could not be saved.";
+pub const SEARCH_KEY_NOT_REMOVED: &str = "Your search key could not be removed.";
 /// `sent_log_clear` when the database fails.
 pub const LOG_NOT_CLEARED: &str = "The log could not be cleared.";
 /// `cache_clear` when the database fails.
@@ -58,6 +62,8 @@ pub struct SettingsView {
     #[serde(flatten)]
     pub settings: Settings,
     pub own_key_saved: bool,
+    /// Whether a Brave Search API key is saved for plagiarism checks (never the key).
+    pub search_key_saved: bool,
     pub read_only: bool,
     pub hotkey_problem: Option<String>,
     /// The desktop Redpen runs on, so the blocklist takes program names as that desktop
@@ -350,14 +356,17 @@ impl SettingsService {
     /// `settings_get`.
     pub fn view(&self) -> SettingsView {
         let settings = self.get();
-        let own_key_saved = Secrets::load(&self.config_dir)
-            .ok()
-            .and_then(|s| s.own_key)
-            .is_some_and(|k| !redpen_core::provider::ExposeSecret::expose_secret(&k).is_empty());
+        let secrets = Secrets::load(&self.config_dir).unwrap_or_default();
+        let saved = |key: &Option<SecretString>| {
+            key.as_ref()
+                .is_some_and(|k| !redpen_core::provider::ExposeSecret::expose_secret(k).is_empty())
+        };
+        let own_key_saved = saved(&secrets.own_key);
         SettingsView {
             read_only: settings.read_only(),
             settings,
             own_key_saved,
+            search_key_saved: saved(&secrets.search_key),
             hotkey_problem: self.hotkey_problem().map(|e| self.hotkey_message(&e)),
             platform: self.desktop.as_ref().map(|d| d.platform),
             privacy_note: self.privacy_note(),
@@ -492,6 +501,37 @@ impl SettingsService {
         Ok(())
     }
 
+    /// `search_key_save`: the Brave Search API key into `secrets.json`, and Web search set to
+    /// the own key, since a saved search key always comes first. `Invalid {field}` for an empty
+    /// key.
+    pub fn search_key_save(&self, key: &str) -> Result<(), CommandError> {
+        let key = key.trim();
+        if key.is_empty() || key.chars().any(|c| c.is_whitespace() || c.is_control()) {
+            return Err(invalid_field("search_key"));
+        }
+        let mut secrets = Secrets::load(&self.config_dir).unwrap_or_default();
+        secrets.search_key = Some(SecretString::from(key.to_string()));
+        secrets
+            .save(&self.config_dir)
+            .map_err(|_| CommandError::invalid(SEARCH_KEY_NOT_SAVED))?;
+        self.update(&json!({"providers": {"search": "own_key"}}))?;
+        tracing::info!("search_key_saved");
+        Ok(())
+    }
+
+    /// `search_key_clear`: forgets the search key and sets Web search back to unset, so the
+    /// next plagiarism check asks how to search.
+    pub fn search_key_clear(&self) -> Result<(), CommandError> {
+        let mut secrets = Secrets::load(&self.config_dir).unwrap_or_default();
+        secrets.search_key = None;
+        secrets
+            .save(&self.config_dir)
+            .map_err(|_| CommandError::invalid(SEARCH_KEY_NOT_REMOVED))?;
+        self.update(&json!({"providers": {"search": null}}))?;
+        tracing::info!("search_key_cleared");
+        Ok(())
+    }
+
     /// The provider `provider_test` tests: the saved own key, or the local server.
     pub fn test_target(&self, kind: &str) -> Result<ResolvedProvider, ProviderTest> {
         let settings = self.get();
@@ -606,12 +646,28 @@ pub fn own_key_clear(state: State<'_, AppState>) -> Result<(), CommandError> {
     state.settings.own_key_clear()
 }
 
-/// The Test buttons: `GET {base_url}/models` with the own key, or Ollama's model list.
+/// The Brave Search API key for plagiarism checks. The key goes into `secrets.json` and never
+/// comes back.
+#[tauri::command]
+pub fn search_key_save(state: State<'_, AppState>, key: String) -> Result<(), CommandError> {
+    state.settings.search_key_save(&key)
+}
+
+#[tauri::command]
+pub fn search_key_clear(state: State<'_, AppState>) -> Result<(), CommandError> {
+    state.settings.search_key_clear()
+}
+
+/// The Test buttons: `GET {base_url}/models` with the own key, Ollama's model list, or one web
+/// search for `redpen` with the saved search key (`search_key`, module 09).
 #[tauri::command]
 pub async fn provider_test(
     state: State<'_, AppState>,
     kind: String,
 ) -> Result<ProviderTest, CommandError> {
+    if kind == "search_key" {
+        return Ok(state.search.test_key().await);
+    }
     Ok(test_provider(&state.settings, &state.ai, &kind).await)
 }
 
@@ -700,6 +756,44 @@ mod tests {
         let s = SettingsService::new(settings, dir, fake, Arc::new(NoAltGr));
         s.start().unwrap();
         s
+    }
+
+    #[test]
+    fn the_search_key_goes_to_secrets_and_sets_web_search() {
+        use redpen_core::store::settings::SearchChoice;
+        let dir = tempfile::tempdir().unwrap();
+        let s = service(dir.path(), Arc::new(Fake::default()));
+        assert!(!s.view().search_key_saved);
+        for empty in ["", "   ", "two words"] {
+            assert_eq!(
+                s.search_key_save(empty).unwrap_err().0["field"],
+                "search_key"
+            );
+        }
+        s.search_key_save(" test-search-key-b ").unwrap();
+        let view = s.view();
+        assert!(view.search_key_saved);
+        assert!(!view.own_key_saved);
+        assert_eq!(view.settings.providers.search, Some(SearchChoice::OwnKey));
+        // The key is in secrets.json only: never in the view or in settings.json.
+        assert!(
+            !serde_json::to_string(&view)
+                .unwrap()
+                .contains("test-search-key-b")
+        );
+        let settings_file = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
+        assert!(!settings_file.contains("test-search-key-b"));
+        let secrets = Secrets::load(dir.path()).unwrap();
+        assert_eq!(
+            redpen_core::provider::ExposeSecret::expose_secret(&secrets.search_key.unwrap()),
+            "test-search-key-b"
+        );
+
+        s.search_key_clear().unwrap();
+        assert!(!s.view().search_key_saved);
+        assert_eq!(s.get().providers.search, None);
+        assert!(Secrets::load(dir.path()).unwrap().search_key.is_none());
+        assert_eq!(Settings::load(dir.path()).unwrap().providers.search, None);
     }
 
     #[test]

@@ -18,6 +18,10 @@
 //! - [`Sessions::accept`]: the result (or the fixed text) typed into the window the selection came
 //!   from ([`super::deliver()`]), remembered for Undo.
 //! - [`Sessions::copy_result`], [`Sessions::undo`].
+//! - [`Sessions::plagiarism_check`]: the plagiarism check of module 09 on the session's text,
+//!   through the search provider the caller resolved; its report stays with the session for
+//!   [`Sessions::plagiarism_retry_failed`], [`Sessions::copy_citation`], [`Sessions::copy_link`]
+//!   and [`Sessions::result_url`]. [`Sessions::plagiarism_cancel`] stops further searches.
 //! - [`Sessions::close`]: the text is dropped from memory.
 //!
 //! Each call that reads a setting takes the settings in force from the caller (the app keeps one
@@ -27,18 +31,25 @@
 //! text, a result, a key or the process name (docs/ARCHITECTURE.md §8).
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::Serialize;
 
 use super::deliver::{Delivered, UndoBuffer, UndoOutcome, deliver};
+use super::plagiarism::{Check, Progress};
 use super::rewrite::{Captured, capture_session};
 use crate::check::{Category, CheckError, CheckOptions, Checker, Dialect, Finding};
 use crate::clock::{Clock, Sleeper};
 use crate::diff::DiffOp;
+use crate::plagiarism::{
+    CitationStyle, Date, PlagiarismError, PlagiarismPlan, PlagiarismReport, cite,
+};
 use crate::platform::{Capture, CaptureError, Point, Rect, WindowRef};
-use crate::provider::{AiClient, AiError, ProviderKind, ProviderResolver, ResolvedProvider};
+use crate::provider::search::SearchResult;
+use crate::provider::{
+    AiClient, AiError, ProviderKind, ProviderResolver, ResolvedProvider, SearchProvider,
+};
 use crate::rewrite::{
     Action, RewriteError, RewriteRequest, Style, ValidationRetries, Warning, provider_for,
 };
@@ -108,6 +119,9 @@ pub enum SessionError {
     /// Add to dictionary was refused.
     #[error(transparent)]
     Dictionary(#[from] DictError),
+    /// The selection is too short or too long for a plagiarism check.
+    #[error(transparent)]
+    Plagiarism(#[from] PlagiarismError),
 }
 
 impl From<AiError> for SessionError {
@@ -126,6 +140,7 @@ impl SessionError {
             SessionError::Capture(e) => e.kind(),
             SessionError::Rewrite(e) => e.kind(),
             SessionError::Dictionary(e) => e.kind(),
+            SessionError::Plagiarism(e) => e.kind(),
         }
     }
 
@@ -143,6 +158,7 @@ impl Serialize for SessionError {
             SessionError::Capture(e) => e.serialize(serializer),
             SessionError::Rewrite(e) => e.serialize(serializer),
             SessionError::Dictionary(e) => e.serialize(serializer),
+            SessionError::Plagiarism(e) => e.serialize(serializer),
             SessionError::SessionGone | SessionError::ResultGone => {
                 let mut map = serializer.serialize_map(Some(2))?;
                 map.serialize_entry("kind", self.kind())?;
@@ -180,6 +196,10 @@ struct Entry {
     /// Every result this session got, by id.
     results: Vec<(String, String)>,
     retries: Arc<ValidationRetries>,
+    /// The last plagiarism report, whose sources Open, Copy link and Copy citation name by id.
+    plagiarism: Option<PlagiarismReport>,
+    /// Set by Cancel while a plagiarism check runs.
+    cancel: Arc<AtomicBool>,
 }
 
 /// The open sessions, the checker and the undo buffer.
@@ -324,6 +344,8 @@ impl Sessions {
             cursor: c.cursor,
             results: Vec::new(),
             retries: Arc::new(ValidationRetries::new()),
+            plagiarism: None,
+            cancel: Arc::new(AtomicBool::new(false)),
         };
         let session = self.view(&id, &entry);
         self.lock().insert(id, entry);
@@ -623,6 +645,168 @@ impl Sessions {
     /// Whether the last Accept can still be undone.
     pub fn can_undo(&self) -> bool {
         self.undo.can_undo(self.clock.as_ref())
+    }
+
+    // The plagiarism check (module 09).
+
+    /// What a plagiarism check of the session's text would do, without sending anything:
+    /// `TooFew` or `TooMany` before the caller asks which search provider to use.
+    pub fn plagiarism_plan(&self, id: &str) -> Result<PlagiarismPlan, SessionError> {
+        let text = {
+            let entries = self.lock();
+            entries
+                .get(id)
+                .ok_or(SessionError::SessionGone)?
+                .text
+                .clone()
+        };
+        Ok(crate::plagiarism::plan(&text)?)
+    }
+
+    /// Plagiarism check: searches at most eight phrases of the session's text (after any fixes)
+    /// through `provider` and keeps the report with the session. Only the phrases are sent, and
+    /// only by this call and [`Sessions::plagiarism_retry_failed`].
+    pub async fn plagiarism_check(
+        &self,
+        id: &str,
+        provider: &dyn SearchProvider,
+        progress: Progress<'_>,
+    ) -> Result<PlagiarismReport, SessionError> {
+        let (text, cancel) = self.plagiarism_start(id)?;
+        let check = Check {
+            provider,
+            store: self.ai.as_ref(),
+            progress,
+            cancel: &cancel,
+        };
+        let report = super::plagiarism::run(&text, &check).await?;
+        self.plagiarism_keep(id, report)
+    }
+
+    /// Try again for the sentences the search provider failed on: only those are searched.
+    /// Without an earlier report it is a whole check.
+    pub async fn plagiarism_retry_failed(
+        &self,
+        id: &str,
+        provider: &dyn SearchProvider,
+        progress: Progress<'_>,
+    ) -> Result<PlagiarismReport, SessionError> {
+        let previous = {
+            let entries = self.lock();
+            let entry = entries.get(id).ok_or(SessionError::SessionGone)?;
+            entry.plagiarism.clone()
+        };
+        let Some(previous) = previous else {
+            return self.plagiarism_check(id, provider, progress).await;
+        };
+        let (_, cancel) = self.plagiarism_start(id)?;
+        let check = Check {
+            provider,
+            store: self.ai.as_ref(),
+            progress,
+            cancel: &cancel,
+        };
+        let report = super::plagiarism::retry_failed(&previous, &check).await;
+        self.plagiarism_keep(id, report)
+    }
+
+    /// The session's text and its Cancel flag, lowered for a new run.
+    fn plagiarism_start(&self, id: &str) -> Result<(String, Arc<AtomicBool>), SessionError> {
+        let entries = self.lock();
+        let entry = entries.get(id).ok_or(SessionError::SessionGone)?;
+        entry.cancel.store(false, Ordering::SeqCst);
+        Ok((entry.text.clone(), entry.cancel.clone()))
+    }
+
+    fn plagiarism_keep(
+        &self,
+        id: &str,
+        report: PlagiarismReport,
+    ) -> Result<PlagiarismReport, SessionError> {
+        let mut entries = self.lock();
+        // Closed while the check ran: the report is dropped with the session.
+        let entry = entries.get_mut(id).ok_or(SessionError::SessionGone)?;
+        entry.plagiarism = Some(report.clone());
+        Ok(report)
+    }
+
+    /// Cancel: no further search of the running check is sent; finished ones are kept. True
+    /// when the session is open.
+    pub fn plagiarism_cancel(&self, id: &str) -> bool {
+        match self.lock().get(id) {
+            Some(entry) => {
+                entry.cancel.store(true, Ordering::SeqCst);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The session's last plagiarism report.
+    pub fn plagiarism_report(&self, id: &str) -> Option<PlagiarismReport> {
+        self.lock().get(id).and_then(|e| e.plagiarism.clone())
+    }
+
+    /// Source `result_id` of the session's report, as the search gave it.
+    fn plagiarism_source(&self, id: &str, result_id: &str) -> Result<SearchResult, SessionError> {
+        let entries = self.lock();
+        let entry = entries.get(id).ok_or(SessionError::SessionGone)?;
+        let source = entry
+            .plagiarism
+            .as_ref()
+            .and_then(|r| r.source(result_id))
+            .ok_or(SessionError::ResultGone)?;
+        Ok(SearchResult {
+            url: source.url.clone(),
+            title: source.title.clone(),
+            snippet: String::new(),
+            site: source.site.clone(),
+            age: source.age.clone(),
+        })
+    }
+
+    /// The citation of source `result_id` in `style`, accessed today (the local day of the
+    /// injected clock).
+    pub fn citation(
+        &self,
+        id: &str,
+        result_id: &str,
+        style: CitationStyle,
+    ) -> Result<String, SessionError> {
+        let source = self.plagiarism_source(id, result_id)?;
+        let today = Date::parse(&self.ai.today()).unwrap_or(Date {
+            year: 1970,
+            month: 1,
+            day: 1,
+        });
+        Ok(cite(&source, style, today))
+    }
+
+    /// Copy citation: the citation on the clipboard as an ordinary entry.
+    pub async fn copy_citation(
+        &self,
+        id: &str,
+        result_id: &str,
+        style: CitationStyle,
+    ) -> Result<(), SessionError> {
+        let citation = self.citation(id, result_id, style)?;
+        self.capture.set_clipboard_text(&citation)?;
+        tracing::info!(bytes = citation.len(), "citation_copied");
+        Ok(())
+    }
+
+    /// Copy link: the source's address on the clipboard.
+    pub async fn copy_link(&self, id: &str, result_id: &str) -> Result<(), SessionError> {
+        let url = self.result_url(id, result_id)?;
+        self.capture.set_clipboard_text(&url)?;
+        tracing::info!("link_copied");
+        Ok(())
+    }
+
+    /// The address of source `result_id`, for the system browser. Redpen itself never requests
+    /// it.
+    pub fn result_url(&self, id: &str, result_id: &str) -> Result<String, SessionError> {
+        Ok(self.plagiarism_source(id, result_id)?.url)
     }
 }
 
@@ -1053,6 +1237,137 @@ mod tests {
         publik.kind = ProviderKind::Publik;
         publik.chat_model = "publik-fast".into();
         assert_eq!(provider_line(&publik), "publik-fast");
+    }
+
+    /// Sentence `i` of the plagiarism tests: eight words no other sentence has.
+    fn reef(i: usize) -> String {
+        format!("Reef{i} a{i} b{i} c{i} d{i} e{i} f{i} g{i}.")
+    }
+
+    #[tokio::test]
+    async fn a_plagiarism_check_keeps_its_report_for_citations_and_links() {
+        use crate::flow::plagiarism::no_progress;
+        use crate::provider::SecretString;
+        use crate::provider::search::{PublikSearch, publik_search_request};
+        let base = "https://publikhq.com/api/v1";
+        let key = SecretString::from("test-search-key-a");
+        let text = (0..6).map(reef).collect::<Vec<_>>().join(" ");
+        let entries = (0..6)
+            .map(|i| {
+                let q = format!("\"{}\"", reef(i).trim_end_matches('.'));
+                FakeEntry::reply(
+                    &publik_search_request(base, &key, &q, 5),
+                    200,
+                    json!({"results": [{"url": format!("https://www.example.org/reefs/{i}"),
+                        "title": "Coral reefs of the world", "snippet": reef(i),
+                        "site": "www.example.org", "age": "2026-09-30"}],
+                        "charge_micros": 10000}),
+                )
+            })
+            .collect();
+        let f = fixture(&text, entries, fake_provider());
+        let s = f.sessions.open(&Settings::default()).await.unwrap();
+        let provider = PublikSearch::new(f.transport.clone(), base, key);
+        // Opening the session and planning the check send nothing.
+        assert_eq!(
+            f.sessions.plagiarism_plan(&s.id).unwrap().queries().len(),
+            6
+        );
+        assert!(f.transport.requests_seen().is_empty());
+        assert_eq!(f.sessions.plagiarism_report(&s.id), None);
+
+        let report = f
+            .sessions
+            .plagiarism_check(&s.id, &provider, &no_progress)
+            .await
+            .unwrap();
+        assert_eq!(
+            report.summary,
+            "Found on the web: 6 of 6 checked sentences · Similar text: 0"
+        );
+        assert_eq!(f.transport.requests_seen().len(), 6);
+        assert_eq!(f.sessions.plagiarism_report(&s.id), Some(report));
+
+        // A result is named by its id; the session holds its address.
+        assert_eq!(
+            f.sessions.result_url(&s.id, "p2").unwrap(),
+            "https://www.example.org/reefs/1"
+        );
+        assert_eq!(
+            f.sessions
+                .citation(&s.id, "p1", CitationStyle::Chicago18)
+                .unwrap(),
+            "example.org. \"Coral reefs of the world.\" September 30, 2026. https://www.example.org/reefs/0."
+        );
+        // The access date is the clock's local day: the fixture's clock reads 1970-01-01.
+        f.sessions
+            .copy_citation(&s.id, "p1", CitationStyle::Mla9)
+            .await
+            .unwrap();
+        assert_eq!(
+            f.fake.clipboard().as_deref(),
+            Some(
+                "\"Coral reefs of the world.\" example.org, 30 Sept. 2026, www.example.org/reefs/0. Accessed 1 Jan. 1970."
+            )
+        );
+        f.sessions.copy_link(&s.id, "p3").await.unwrap();
+        assert_eq!(
+            f.fake.clipboard().as_deref(),
+            Some("https://www.example.org/reefs/2")
+        );
+        assert_eq!(
+            f.sessions.result_url(&s.id, "p9").unwrap_err(),
+            SessionError::ResultGone
+        );
+
+        // Try again with no failed sentence, and everything after the check, sent nothing.
+        f.sessions
+            .plagiarism_retry_failed(&s.id, &provider, &no_progress)
+            .await
+            .unwrap();
+        assert_eq!(f.transport.requests_seen().len(), 6);
+
+        assert!(f.sessions.plagiarism_cancel(&s.id));
+        f.sessions.close(&s.id);
+        assert!(!f.sessions.plagiarism_cancel(&s.id));
+        assert_eq!(
+            f.sessions.plagiarism_plan(&s.id).unwrap_err(),
+            SessionError::SessionGone
+        );
+        assert_eq!(
+            f.sessions
+                .plagiarism_check(&s.id, &provider, &no_progress)
+                .await
+                .unwrap_err(),
+            SessionError::SessionGone
+        );
+    }
+
+    #[tokio::test]
+    async fn a_selection_too_short_for_a_plagiarism_check_is_refused_and_sends_nothing() {
+        use crate::flow::plagiarism::no_progress;
+        use crate::provider::search::PublikSearch;
+        let f = fixture(&reef(0), Vec::new(), fake_provider());
+        let s = f.sessions.open(&Settings::default()).await.unwrap();
+        let provider = PublikSearch::new(
+            f.transport.clone(),
+            "https://publikhq.com/api/v1",
+            crate::provider::SecretString::from("test-search-key-a"),
+        );
+        let message = "Select at least 40 words for a plagiarism check (this selection has 8).";
+        let planned = f.sessions.plagiarism_plan(&s.id).unwrap_err();
+        assert_eq!(planned.kind(), "TooFew");
+        assert_eq!(
+            planned.to_json(),
+            json!({"kind": "TooFew", "message": message})
+        );
+        let checked = f
+            .sessions
+            .plagiarism_check(&s.id, &provider, &no_progress)
+            .await
+            .unwrap_err();
+        assert_eq!(checked.to_string(), message);
+        assert!(f.transport.requests_seen().is_empty());
     }
 
     #[test]

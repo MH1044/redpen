@@ -196,7 +196,208 @@ charge_micros?, stopped_after?, stop?: SearchStop}`, or before any search the er
   expiry as rewrites (at most 7 days; 0 keeps it in memory only).
 - Before implementing: fetch `https://publikhq.com/skills/search.md` raw with `curl` again, record
   changes here, and ask the maintainer to run `scripts/publik-proof --search` once (one cent).
-- Further decisions are filled in here during implementation.
+- Sources read on 2026-12-02:
+  - `https://publikhq.com/skills/search.md`, raw: unchanged for this module. `POST /search` with
+    `{"q", "count"}` (`q` up to 400 characters, `count` 1 to 20), results of `url`, `title`,
+    `snippet`, `site`, `age`, "one published price per search, whatever `count` is",
+    `charge_micros` 10000 in its example, 402 with `error.message` and `error.top_up_url`, 502 and
+    504 uncharged, the user's own search key first. `/pricing` shows no search price in its raw
+    page, so the cent is the search page's example; the cost lines of this module say "one cent a
+    search" and the footer always shows the charge the answers carried.
+  - Brave's Web Search API documentation: the request is as Scope 9 gives it (`GET
+    https://api.search.brave.com/res/v1/web/search`, `q`, `count` up to 20, the key in
+    `X-Subscription-Token`), and `web.results[]` carries `url`, `title`, `description`,
+    `page_age` and `meta_url.hostname`.
+  - Citation guidance: the MLA Style Center's page on access dates shows the pattern of Scope 8
+    (title in quotation marks, the site, the address without `https://`, then "Accessed 25 Oct.
+    2015."). The APA Style page of web page examples and the Chicago Manual's citation quick
+    guide could not be read on this date (the first serves no text to a plain request, the
+    second asks for a sign-in), so the APA and Chicago rows of the table stand as written at
+    planning and are on the maintainer's list to compare with the guides; a correction changes
+    the table and the golden files in one commit.
+  - The maintainer's one-cent `scripts/publik-proof --search` run needs the app token and is
+    left for the listing step; this module is built and tested on recorded and fake answers.
+- Decided before implementation, so the core, the shell, the interface and their tests agree:
+  - **Dependency**: `unicode-normalization` 0.1 (MIT OR Apache-2.0) becomes a direct dependency of
+    `redpen-core` for NFKC; it is already in the build through other crates.
+    `unicode-segmentation`, `sha2` and `regex` are there already.
+  - **Where things are**: the redaction detector is `crates/redpen-core/src/redact.rs` (Scope 3
+    names it under `rewrite/`); `find_spans` goes there, public as `redpen_core::redact::find_spans`.
+    `CitationStyle` is the existing `store::settings::CitationStyle` (`apa7`, `mla9`,
+    `chicago18`), re-exported from `redpen_core::plagiarism`.
+  - **The plan**, in `redpen_core::plagiarism`:
+    ```rust
+    pub struct PlannedSentence { pub index: usize,          // among all sentences, from 0
+                                 pub start: usize, pub end: usize,  // byte offsets in the text
+                                 pub words: usize, pub state: SentenceState }
+    // SentenceState serialises with a "state" tag in snake case:
+    //   {"state":"search","query":"\"…\""} | {"state":"too_short"} | {"state":"quoted"}
+    //   | {"state":"private_details"} | {"state":"not_selected"}
+    pub enum PlagiarismError { TooFew { words: usize }, TooMany { words: usize } }  // kinds TooFew, TooMany
+    pub const MIN_WORDS: usize = 40;  pub const MAX_WORDS: usize = 1500;
+    pub const MAX_SEARCHES: usize = 8;  pub const PHRASE_WORDS: usize = 12;  pub const RESULTS_PER_SEARCH: u8 = 5;
+    ```
+    Counts in messages use thousands separators (`1,500`, `1,812`). `not_searched` counts the
+    `NotSelected` sentences. `round` in Scope 4 is to the nearest integer, halves up, computed in
+    integers: `(2·i·(n−1) + 7) / 14`.
+  - **Strength in integers.** `strength(query, snippet) -> f32` is as Scope 6 says; reports and
+    golden files carry `strength_permille = shared · 1000 / total` (integer division), and the
+    labels are decided on it: Found at 600 or more, Similar at 300 or more. A query with fewer
+    than three words has no 3-gram and strength 0.
+  - **Dates**: `plagiarism::cite::Date { year: i32, month: u32, day: u32 }` with
+    `Date::parse("2026-10-26") -> Option<Date>`; `cite(r, style, accessed)` takes one. The access
+    date is the local day of the injected clock (`store::db::local_day`).
+  - **Search providers** (`redpen_core::provider::search`): `#[async_trait] pub trait
+    SearchProvider: Send + Sync { async fn search(&self, q: &str, count: u8) ->
+    Result<SearchOutcome, SearchError>; fn kind(&self) -> SearchKind; }` with `SearchKind { Publik,
+    OwnKey }` (`"publik"`, `"own_key"`). `BraveSearch` (the own key; retries per Scope 9 through
+    the injected sleeper) and `PublikSearch` (base URL and key; never retried) are both in the
+    core, so the command line and the core's tests reach them; one core function builds the
+    publik request, and the app's `publik::search` uses the same one. `SearchError` gains
+    `KeyRefused` ("Brave Search did not accept the key. Check it in Settings → Providers.") and
+    `Brave { code: u16 }` ("Brave Search answered {code}. Try again later."); a Brave timeout is
+    `Timeout` shown as "Brave Search did not answer within 30 seconds." through
+    `SearchError::message_for(kind: SearchKind)`. Existing variants and their messages are
+    unchanged.
+  - **Which provider** is a pure function: `resolve_search(choice: Option<SearchChoice>,
+    has_search_key: bool, has_publik_credential: bool) -> SearchRoute { OwnKey, Publik,
+    NeedsConsent }` (Scope 9's order).
+  - **The cache**: `provider` in the key is `"publik"` or `"own_key"`; a cached answer has
+    `from_cache: true` and `charge_micros: None`. A failed search caches nothing.
+  - **The report**, as the popup and the command line receive it:
+    ```rust
+    pub struct PlagiarismReport {
+        pub sentences: Vec<ReportSentence>,
+        pub summary: String,              // "Found on the web: 2 of 8 checked sentences · Similar text: 1"
+        pub not_checked: Vec<String>,     // the lines of Scope 2, 3 and 4, in that order, each only when its count is above 0
+        pub provider: SearchKind,
+        pub provider_line: String,        // the footer of Scope 11
+        pub searches: u32,                // searches that finished, cached ones included
+        pub charge_micros: Option<u64>,   // publik API only: the sum; Some(0) when all came from the cache
+        pub stopped_after: Option<u32>,
+        pub stop: Option<SearchStop>,
+    }
+    pub struct ReportSentence { pub index: usize, pub start: usize, pub end: usize,
+        pub state: SentenceState,
+        pub label: Option<Label>,         // "found" | "similar"; None when nothing matched or not searched
+        pub searched: bool,
+        pub failed: Option<String>,       // the ProviderFailed sentence, for that sentence only
+        pub sources: Vec<Source> }
+    pub struct Source { pub result_id: String,   // "p1", "p2", … in the order they are listed
+        pub url: String, pub title: String, pub site: String, pub age: Option<String>,
+        pub label: Label, pub strength_permille: u32 }
+    ```
+    The not-checked lines: "3 sentences too short to check (fewer than 8 words)", "2 sentences
+    quoted, not checked", "1 sentence not checked: contains private details", "15 sentences not
+    checked (a check searches 8)"; `sentence` in the singular for a count of one. With a stop,
+    `summary` is "Stopped after N of M searches" followed by " · " and the usual summary over the
+    searches that finished, M being the searches planned. `SearchStop.action` serialises as
+    `"reconnect"` or `"try_again"`; the 402 stop's message is publik's own followed by " Or use
+    your own search key in Settings."
+  - **The check** is `redpen_core::flow::plagiarism::run(text, provider, cache and usage through
+    the existing stores, clock, progress, cancel) -> Result<PlagiarismReport, PlagiarismError>`;
+    its exact arguments are the implementation's, and the tests reach it through one helper so a
+    name changes one line. `Sessions` gains `plagiarism_check` and `plagiarism_retry_failed`
+    over a session's text. Progress is `(done, total)` after each search; cancelling is checked
+    before each search is sent.
+  - **Commands and events**: as Interfaces lists them, plus `plagiarism_cancel {session_id}`
+    and the event `plagiarism_progress` with `{session_id, done, total}`. `copy_citation
+    {session_id, result_id, style}` puts the citation on the clipboard and remembers the style
+    (`plagiarism.citation_style`). **Open** goes through `open_result {session_id, result_id}`:
+    the shell opens the URL of a result it holds, so the interface never passes a URL.
+  - **The interface state** (`app/src/state/plagiarism.ts`), a pure reducer like the popup's:
+    ```ts
+    type PlagiarismState =
+      | { phase: 'idle' }
+      | { phase: 'searching'; done: number; total: number; provider: 'publik' | 'own_key' }
+      | { phase: 'report'; report: PlagiarismReport; selected?: number }
+      | { phase: 'error'; error: UiError }
+    function progressLine(s): string  // "Searching 3 of 8… (publik API)" | "Searching 3 of 8… (your Brave Search API key)"
+    ```
+    The popup's reducer gains the view `search-consent` and key `7` (the check view, not while
+    typing an instruction), whose effect is `{ call: 'plagiarism_check'; args: { session_id } }`.
+  - **The command line** prints one JSON object: `{"plan": PlagiarismPlan}` with `--plan-only`,
+    `{"plan": …, "report": …}` with a provider, and with `--style S --accessed YYYY-MM-DD` each
+    source also carries `citation`. `TooFew` and `TooMany` print `{"error": {"kind", "message"}}`
+    and exit 1. `--provider fake --recording R` answers from a recording and fails on any
+    request it does not hold.
+  - **The paid gate** `eval-plagiarism` states its cost (at most $0.80, 80 searches), asks `y/N`
+    and sends nothing on anything but `y`, as `eval-rewrite` does; its scaled-down version in the
+    normal suite runs on recordings.
+- Decided during implementation:
+  - **Sentence spans.** A sentence's `start` and `end` are the UAX #29 piece without the white
+    space at either end, so the underline never runs under the space between two sentences. A
+    piece with no word (a line of dashes) is not a sentence and has no index. A sentence under
+    8 words is `TooShort` whether or not it is quoted. Quotation marks pair inside one
+    sentence only; an opening mark with no closing mark quotes nothing. The 80% is compared in
+    integers (`inside × 100 ≥ 80 × words`).
+  - **Phrase.** A word's length is counted in characters (Unicode scalar values). A window
+    overlaps a redaction span when the bytes from its first word's start to its last word's end
+    intersect it, so a span lying between two of its words counts too.
+  - **Strength** is containment over distinct 3-grams (Broder 1997): a 3-gram the query repeats
+    counts once on both sides of the division. HTML tags are removed (not replaced by a space)
+    and the five entities decoded in one pass, before NFKC and lower-casing.
+  - **`PlagiarismError`** serialises as `{"kind", "message"}`; the word count is in the message.
+  - **Brave request.** `q` is percent-encoded byte by byte, everything but the unreserved
+    characters of RFC 3986 (letters, digits, `-`, `.`, `_`, `~`) as `%XX` in upper-case hex, so
+    a space is `%20` and a double quote `%22`: `…/web/search?q=%22largest%20coral%22&count=5`.
+    An answer without `web` has no results. `age` is `page_age` up to its `T`. A recorded Brave
+    answer keeps each result's `url`, `title`, `snippet` (from `description`), `site` (from
+    `meta_url.hostname`) and `age` (from `page_age`) inside `web.results`, and the reader takes
+    either spelling.
+  - **Errors.** A search answer that is a 2xx but not a search answer stops the check with "The
+    search answer could not be used." A stop's `action` is `try_again` for 503 and for a
+    timeout, `reconnect` for a disconnected computer, and absent otherwise. Cancel is reported
+    like a stop without a message: `stopped_after` is set, `stop` is absent, and the summary
+    starts "Stopped after N of M searches". A sentence the search provider failed on counts
+    neither as searched nor as a stop.
+  - **`retry_failed`** searches only the sentences whose `failed` is set and numbers the
+    sources again from `p1`. A second whole check after a stop is also cheap: finished searches
+    come from the cache.
+  - **The store.** The check keeps its cache, usage and sent log through the chat client
+    (`AiClient::search_cached`, `search_remember`, `search_sent`, `search_charged`), so
+    Settings → Privacy → Clear now and the hourly sweep cover search results too. A search is
+    counted in `usage_daily` when it is sent (one call per search, whatever the retries on the
+    own key) and logged with model `search`.
+  - **Order in `plagiarism_check`**: the limits (`TooFew`, `TooMany`), then the provider
+    (`NeedsSearchConsent`), then the check. `NeedsSearchConsent` carries the consent's strings
+    as `consent`; `NeedsSearchProvider` is what the popup shows after Cancel on the consent and
+    what `plagiarism_retry_failed` answers when no search is set up.
+  - **The report in the app** adds, beside the report's own fields: `balance_line` and
+    `claim_state` (publik API only; the balance also ends `provider_line`), `can_retry_failed`
+    and `citation_style` (the remembered style). `plagiarism_progress` also carries `provider`.
+  - **Commands added to the list above**: `copy_link {session_id, result_id}` (Copy link goes
+    through the shell like Open, so the window never handles an address).
+    `search_choose("publik")` answers the first-run card when it has just set this computer up
+    and nothing otherwise; it sets Web search only, never the AI provider, and provisions again
+    after publik API disconnected this computer (Reconnect). `search_choose("own_key")` opens
+    Settings → Providers → Web search, which the popup also reaches through `open_settings`
+    with the section `search`.
+  - **The popup.** Key 7 and the button move to the view `plagiarism`; the consent is the view
+    `search-consent`; module 06's first-run card carries `pending: 'plagiarism'` for a check
+    that was not sent, and its Try again sends it. Leaving the plagiarism view cancels a
+    running check. The plagiarism reducer's events are `started`, `progress`, `report`,
+    `failed`, `cancel`, `select` and `reset`.
+  - **Settings → Providers → Web search** shows which search a check uses, the field "Brave
+    Search API key (for plagiarism checking)" with Save, Test and Remove, and, when publik API
+    is set up and no key is saved, a button to use publik API. It never provisions: setting
+    publik API up needs the consent, which the popup (or the AI provider choice above it)
+    shows.
+  - **The command line.** The file is `crates/redpen-cli/src/cmd/plagiarism.rs`, beside the
+    other subcommands. `--provider fake` answers as publik API (`POST /search`, `provider`
+    `"publik"`), and a request its recording does not hold ends the run with exit code 3 after
+    the report is printed. The footer has no balance part there. `--accessed` defaults to
+    today.
+  - **The gate's corpus** is `tests/cases/09-plagiarism-check/corpus/essays.jsonl`, one essay a
+    line: `{"id", "sentences": [{"text", "copied": true|false}]}`; the essay checked is its
+    sentences joined by single spaces. `redpen eval-plagiarism` counts, among the sentences
+    that were searched, the copied ones labelled Found or Similar (at least 80%) and the
+    original ones labelled at all (at most 10%), in integers. It holds ten essays of eight
+    sentences, four quoted and four written for the repository, each quoting one work: nine
+    Project Gutenberg texts and the National Archives' transcription of the Constitution of
+    the United States, all named in `corpus/README.md`. Every sentence is searchable, so the
+    run is exactly 80 searches; a test in the normal suite reads the file and plans each essay
+    (ten essays, each within a check's limits, at most eight searches each) and sends nothing.
 
 ## Acceptance tests
 
@@ -246,4 +447,4 @@ report); flow tests with `FakeCapture` and `FakeTransport`; Vitest for the view.
 
 ## Status
 
-Planned
+Done (2026-12-03)

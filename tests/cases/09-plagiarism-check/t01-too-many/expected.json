@@ -1,0 +1,6 @@
+{
+  "error": {
+    "kind": "TooMany",
+    "message": "Select at most 1,500 words for a plagiarism check (this selection has 1,812)."
+  }
+}

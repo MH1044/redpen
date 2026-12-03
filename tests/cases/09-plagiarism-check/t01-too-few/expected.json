@@ -1,0 +1,6 @@
+{
+  "error": {
+    "kind": "TooFew",
+    "message": "Select at least 40 words for a plagiarism check (this selection has 23)."
+  }
+}

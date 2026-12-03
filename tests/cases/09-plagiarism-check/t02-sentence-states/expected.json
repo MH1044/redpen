@@ -1,0 +1,45 @@
+{
+  "plan": {
+    "sentences": [
+      {
+        "index": 0,
+        "start": 0,
+        "end": 28,
+        "words": 5,
+        "state": {
+          "state": "too_short"
+        }
+      },
+      {
+        "index": 1,
+        "start": 29,
+        "end": 76,
+        "words": 8,
+        "state": {
+          "state": "search",
+          "query": "\"Two fishing boats waited beside the stone pier\""
+        }
+      },
+      {
+        "index": 2,
+        "start": 77,
+        "end": 214,
+        "words": 20,
+        "state": {
+          "state": "search",
+          "query": "\"that seventeen northern harbours through several winters quietly gathered remarkable merchants because\""
+        }
+      },
+      {
+        "index": 3,
+        "start": 215,
+        "end": 282,
+        "words": 10,
+        "state": {
+          "state": "quoted"
+        }
+      }
+    ],
+    "not_searched": 0
+  }
+}

@@ -4,6 +4,7 @@ import Findings from '../components/Findings'
 import Footer from '../components/Footer'
 import StyleSelect from '../components/StyleSelect'
 import {
+  PLAGIARISM_PROGRESS_EVENT,
   POPUP_OPEN_EVENT,
   STATUS_EVENT,
   accept,
@@ -11,20 +12,37 @@ import {
   applyFix,
   asCommandError,
   closeSession,
+  copyCitation,
+  copyLink,
   copyResult,
   onEvent,
   openAccountLink,
+  openResult,
   openSettings,
+  plagiarismCancel,
+  plagiarismCheck,
+  plagiarismRetryFailed,
   providerStatus,
   publikConnect,
   rewrite,
+  searchChoose,
   sessionGet,
   undoLastReplace,
   type CommandError,
+  type PlagiarismProgress,
+  type PlagiarismReport,
   type PopupOpen,
   type ProviderStatus,
   type ProvidersSection,
 } from '../ipc'
+import {
+  IDLE,
+  PLAGIARISM_LABEL,
+  PLAGIARISM_TOOLTIP,
+  reduce as reducePlagiarism,
+  type PlagiarismEvent,
+  type PlagiarismState,
+} from '../state/plagiarism'
 import {
   ACTIONS,
   ACTION_LABELS,
@@ -49,6 +67,8 @@ import {
 import Consent from './Consent'
 import ErrorCard from './ErrorCard'
 import FirstRunCard from './FirstRunCard'
+import Plagiarism from './Plagiarism'
+import SearchConsent from './SearchConsent'
 
 /** Elements that act on Enter themselves. */
 const INTERACTIVE = 'button, a, input, select, textarea'
@@ -59,7 +79,9 @@ const INTERACTIVE = 'button, a, input, select, textarea'
  * English-only notice for a text in another language), runs the six actions, and shows the
  * result (with the style selector, except after Fix grammar), the consent
  * view, the first-run card or an error. Its state is the pure reducer of `state/popup.ts`; this
- * component renders it and runs the commands the reducer asks for.
+ * component renders it and runs the commands the reducer asks for. **Plagiarism check** (key 7)
+ * shows the search consent the first time, then the searches' progress and the report
+ * (`Plagiarism.tsx`, whose own state is the reducer of `state/plagiarism.ts`).
  */
 export default function Popup() {
   const [state, setState] = useState<PopupState | null>(null)
@@ -69,6 +91,8 @@ export default function Popup() {
   const [status, setStatus] = useState<ProviderStatus | null>(null)
   const [instruction, setInstruction] = useState('')
   const [connecting, setConnecting] = useState(false)
+  const [plag, setPlag] = useState<PlagiarismState>(IDLE)
+  const plagRef = useRef<PlagiarismState>(IDLE)
   const current = useRef<PopupState | null>(null)
   // Each rewrite call takes a number; an answer is used only while its number is the latest, so a
   // cancelled call's late answer is dropped.
@@ -85,9 +109,65 @@ export default function Popup() {
       .catch(() => undefined)
   }
 
+  /** Feeds `event` to the plagiarism reducer and runs its effects (Cancel). */
+  function plagDispatch(event: PlagiarismEvent) {
+    const { state: next, effects } = reducePlagiarism(plagRef.current, event)
+    plagRef.current = next
+    setPlag(next)
+    for (const effect of effects) {
+      void plagiarismCancel(effect.args.session_id).catch(() => undefined)
+    }
+  }
+
+  /**
+   * Runs a plagiarism check (or its Try again for failed sentences) and shows its report. An
+   * answer is used only while its call is the latest, as for a rewrite.
+   */
+  async function runCheck(
+    sessionId: string,
+    call: (id: string) => Promise<PlagiarismReport>,
+  ): Promise<PopupEvent | null> {
+    calls.current += 1
+    const mine = calls.current
+    setNotice(null)
+    plagDispatch({ type: 'reset' })
+    try {
+      const report = await call(sessionId)
+      if (mine !== calls.current) return null
+      plagDispatch({ type: 'report', report })
+      refreshStatus()
+      return null
+    } catch (e) {
+      if (mine !== calls.current) return null
+      const error = asCommandError(e)
+      if (error.kind === 'NeedsSearchConsent') return { type: 'plagiarism-failed', error }
+      plagDispatch({ type: 'failed', error })
+      return null
+    }
+  }
+
   /** Runs one effect the reducer asked for; resolves to the event its answer makes, if any. */
   async function perform(effect: Effect): Promise<PopupEvent | null> {
     switch (effect.call) {
+      case 'plagiarism_check':
+        return runCheck(effect.args.session_id, plagiarismCheck)
+      case 'plagiarism_cancel':
+        // The view was left: a check still running sends no further search, and its answer is
+        // not shown.
+        calls.current += 1
+        await plagiarismCancel(effect.args.session_id).catch(() => undefined)
+        return null
+      case 'search_choose':
+        setConnecting(true)
+        try {
+          const outcome = await searchChoose(effect.choice)
+          refreshStatus()
+          return outcome ? { type: 'connected', outcome } : { type: 'search-chosen' }
+        } catch (e) {
+          return { type: 'connect-failed', error: asCommandError(e) }
+        } finally {
+          setConnecting(false)
+        }
       case 'rewrite': {
         calls.current += 1
         const mine = calls.current
@@ -192,6 +272,16 @@ export default function Popup() {
 
   const onStatus = useEffectEvent(() => refreshStatus())
 
+  // How far the running check is: the first event of a run says who searches and how many.
+  const onProgress = useEffectEvent((p: PlagiarismProgress | null) => {
+    const state = current.current
+    if (!p || state?.view !== 'plagiarism' || state.session.id !== p.session_id) return
+    if (plagRef.current.phase === 'idle') {
+      plagDispatch({ type: 'started', provider: p.provider, total: p.total })
+    }
+    plagDispatch({ type: 'progress', done: p.done, total: p.total, provider: p.provider })
+  })
+
   // The keyboard (the reducer's key map); Enter on a focused button or link stays that control's.
   const onKeyDown = useEffectEvent((e: KeyboardEvent) => {
     const target = e.target instanceof Element ? e.target : null
@@ -215,6 +305,7 @@ export default function Popup() {
     const stops: Array<Promise<() => void>> = [
       onEvent<PopupOpen>(POPUP_OPEN_EVENT, (payload) => onOpen(payload)),
       onEvent(STATUS_EVENT, () => onStatus()),
+      onEvent<PlagiarismProgress>(PLAGIARISM_PROGRESS_EVENT, (payload) => onProgress(payload)),
     ]
     const keys = (e: KeyboardEvent) => onKeyDown(e)
     window.addEventListener('keydown', keys)
@@ -258,6 +349,61 @@ export default function Popup() {
 
   function runCustom() {
     dispatch({ type: 'action', action: 'custom', instruction })
+  }
+
+  /** Runs `job` for the open session and feeds what follows to the popup's reducer. */
+  function follow(job: (sessionId: string) => Promise<PopupEvent | null>) {
+    const s = current.current
+    if (!s) return
+    void job(s.session.id).then((event) => {
+      if (event) dispatch(event)
+    })
+  }
+
+  /** A command on one result of the report; `done` is what the popup says when it worked. */
+  function onResult(job: (sessionId: string) => Promise<void>, done?: string) {
+    const s = current.current
+    if (!s) return
+    setNotice(null)
+    job(s.session.id)
+      .then(() => {
+        if (done) setNotice(done)
+      })
+      .catch((e) => setNotice(asCommandError(e).message))
+  }
+
+  const plagiarismActions = {
+    onCancel: () => {
+      const s = current.current
+      if (s && plagRef.current.phase === 'searching') {
+        plagDispatch({ type: 'cancel', session_id: s.session.id })
+      } else {
+        dispatch({ type: 'back' })
+      }
+    },
+    onBack: () => {
+      dispatch({ type: 'back' })
+    },
+    onSelect: (index: number) => plagDispatch({ type: 'select', index }),
+    onOpen: (resultId: string) => onResult((id) => openResult(id, resultId)),
+    onCopyLink: (resultId: string) => onResult((id) => copyLink(id, resultId), COPIED),
+    onCopyCitation: (resultId: string, style: Parameters<typeof copyCitation>[2]) =>
+      onResult((id) => copyCitation(id, resultId, style), COPIED),
+    onRetryFailed: () => follow((id) => runCheck(id, plagiarismRetryFailed)),
+    onTryAgain: () => follow((id) => runCheck(id, plagiarismCheck)),
+    // Reconnect sets this computer up again under the same install, then checks again.
+    onReconnect: () =>
+      follow(async (id) => {
+        try {
+          await searchChoose('publik')
+        } catch (e) {
+          return { type: 'connect-failed', error: asCommandError(e) }
+        }
+        return runCheck(id, plagiarismCheck)
+      }),
+    onTopUp: () => {
+      void openAccountLink('top_up').catch((e) => setNotice(asCommandError(e).message))
+    },
   }
 
   const close = () => {
@@ -317,6 +463,15 @@ export default function Popup() {
                 <kbd>{i + 1}</kbd> {ACTION_LABELS[action]}
               </button>
             ))}
+          </div>
+          <div className="actions" role="group" aria-label="Plagiarism">
+            <button
+              type="button"
+              title={PLAGIARISM_TOOLTIP}
+              onClick={() => dispatch({ type: 'plagiarism' })}
+            >
+              <kbd>7</kbd> {PLAGIARISM_LABEL}
+            </button>
           </div>
           {state.customOpen && (
             <form
@@ -446,11 +601,32 @@ export default function Popup() {
           <Findings session={session} onFix={onFix} onAddToDictionary={onAdd} />
           <FirstRunCard
             card={state.card}
+            search={state.pending === 'plagiarism'}
             onAccount={() => dispatch({ type: 'account' })}
-            onChoose={(choice) => dispatch({ type: 'consent', choice })}
+            onChoose={(choice) =>
+              state.pending === 'plagiarism'
+                ? dispatch({ type: 'search-consent', choice: 'own_key' })
+                : dispatch({ type: 'consent', choice })
+            }
             onTryAgain={() => dispatch({ type: 'try-again' })}
           />
         </>
+      )}
+
+      {state.view === 'search-consent' && (
+        <>
+          <Findings session={session} onFix={onFix} onAddToDictionary={onAdd} />
+          <SearchConsent
+            info={state.info}
+            busy={connecting}
+            onChoose={(choice) => dispatch({ type: 'search-consent', choice })}
+            onCancel={() => dispatch({ type: 'cancel' })}
+          />
+        </>
+      )}
+
+      {state.view === 'plagiarism' && (
+        <Plagiarism text={session.text} state={plag} actions={plagiarismActions} />
       )}
 
       {state.view === 'error' && (

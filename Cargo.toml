@@ -36,6 +36,8 @@ sha2 = "0.11"
 thiserror = "2"
 tracing = "0.1"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "time", "macros"] }
+# NFKC for comparing a searched phrase with a result snippet (module 09).
+unicode-normalization = "0.1"
 unicode-segmentation = "1"
 # A random version 4 install id for publik API's `POST /installs`, in the app only (module 03).
 uuid = { version = "1", features = ["v4"] }

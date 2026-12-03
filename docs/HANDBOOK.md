@@ -10,16 +10,19 @@ Building from source (see `README.md`) gives:
 - a tray icon whose menu holds **Open Settings**; once publik API is set up on this computer, a
   greyed-out line with the balance (below); **Pause Redpen**; and **Quit**;
 - the check shortcut, Ctrl+Alt+R: select text in any app, press it, and the popup opens next to
-  the text with Harper's findings and the six rewrite actions (below). This works on Windows and
+  the text with Harper's findings, the six rewrite actions and **Plagiarism check** (below). This works on Windows and
   on Linux with X11; on Linux with Wayland you copy the text first and paste the result yourself
   ("Reading and replacing a selection on Linux", below);
 - a welcome window the first time Redpen starts, and a Settings window (below);
 - a personal dictionary of words Harper leaves alone, style presets for rewrites, and an honest
   answer for text that is not English ("Your dictionary, style presets and other languages",
   below);
+- a plagiarism check that searches the web for at most eight short phrases of your selection
+  and shows which sentences already appear there, with sources and citations ("Checking for
+  plagiarism", below);
 - the `redpen` command-line tool, which checks a text on this computer (below), sends one
   message to an AI provider when you ask it to (below), rewrites a text with one of the six
-  actions (below), answers `redpen --version --json` with
+  actions (below), plans or runs a plagiarism check (below), answers `redpen --version --json` with
   `{"name":"redpen","version":"0.1.0"}`, and refuses an unknown argument with
   `error: unknown argument <arg>. Run redpen --help.`
 
@@ -141,6 +144,10 @@ What leaves this computer, and when:
 - **A rewrite**: when you press its button, the selected text (after the markers below), the
   action's instructions and your dialect go to the provider you chose; never the rest of the
   document, the window's title, the app's name or your clipboard.
+- **A plagiarism check**: when you press its button, at most eight phrases of at most twelve
+  words each go to the web search you chose, none of them holding an email address, a phone
+  number, an IBAN, a card number or a long number; never the rest of the selection. Redpen
+  never opens a result page.
 - **Setting up publik API**, **Test** and **Check Ollama**: one request each, when you press them
   (Ollama's stays on this computer).
 
@@ -151,8 +158,10 @@ Settings → Privacy:
 - **Apps Redpen never reads**: the password managers by default; add a program by its name (for
   example `notes.exe`) or remove one. Redpen refuses to read or type in those apps.
 - **Remember AI answers**: 7 days or Off, and **Clear now**. A remembered answer costs nothing.
+  Search results of a plagiarism check are remembered the same way.
 - **Keep a log of what was sent** (off by default): each request's time, provider, action, model
-  and exactly the text sent, kept for seven days, with **Clear the log**.
+  and exactly the text sent, kept for seven days, with **Clear the log**. A plagiarism check
+  adds one line per search, with the phrase that was searched.
 
 Settings → About shows the version and the licence (MIT OR Apache-2.0); `THIRD_PARTY.md`, in the
 source, lists every library Redpen uses and its licence.
@@ -687,7 +696,137 @@ Redpen decides the language on this computer, from the text itself, and only whe
 at least 40 characters and the language is clear. A shorter selection, or one whose language is
 not clear, is treated as English: it is checked, and a rewrite names your dialect.
 
+## Checking for plagiarism
+
+Select at least 40 words (at most 1,500), press the check shortcut, and in the popup press
+**Plagiarism check** (key 7). The button's tooltip says what it can cost: "Up to 8 searches · up
+to $0.08 with publik API". Nothing is searched until you press it.
+
+### What is searched
+
+Redpen never sends your text. It cuts the selection into sentences and, for each sentence of
+8 words or more, picks one phrase of at most 12 words in a row, the one with the most long
+words. It searches for that phrase in double quotes, so the search looks for those exact words.
+At most eight phrases are searched in one check; in a longer text the eight are spread evenly
+from the first sentence to the last.
+
+Some sentences are never searched, and the report says how many:
+
+| Sentence | The report says |
+|---|---|
+| under 8 words | "3 sentences too short to check (fewer than 8 words)" |
+| at least four fifths of it inside quotation marks (`"…"`, `“…”`, `«…»`) | "2 sentences quoted, not checked" |
+| every possible phrase holds an email address, a phone number, an IBAN, a card number or another run of 8 or more digits | "1 sentence not checked: contains private details" |
+| not among the eight | "15 sentences not checked (a check searches 8)" |
+
+A phrase never includes one of those private details: Redpen picks another part of the sentence,
+or leaves the sentence out. A selection with nothing left to search answers "No sentence could be
+checked." and sends nothing. Too little or too much text is refused before anything is sent:
+"Select at least 40 words for a plagiarism check (this selection has 23)." or "Select at most
+1,500 words for a plagiarism check (this selection has 1,812)."
+
+### Choosing how Redpen searches the web
+
+The first time you press Plagiarism check, the popup asks **Choose how Redpen searches the web**:
+
+> A plagiarism check sends up to eight short phrases from the text you selected, each at most
+> twelve words, to a web search, and nothing else. It runs only when you press Plagiarism check.
+
+- **Continue with publik API** (or **Use publik API**, once this computer is set up, with "publik
+  API charges one cent a search, at most $0.08 a check."). A new computer starts at $0.00, so the
+  check is not sent: the popup shows the balance line, **Sign in with publik**, **Try again**
+  for when you have linked this computer, and "Or: Use my own search key".
+- **Use my own search key** opens Settings → Providers → Web search, where you paste a Brave
+  Search API key into "Brave Search API key (for plagiarism checking)" and press **Save search
+  key**. **Test search key** sends one search for the word `redpen` and answers "Works." or the
+  reason it did not. A saved key always comes first, even when publik API is set up; **Remove
+  search key** forgets it.
+- **Cancel** sends nothing: "Plagiarism checks need publik API or a Brave Search API key
+  (Settings → Providers)."
+
+A local model cannot search the web, so choosing Local for rewrites does not turn this on.
+
+### The report
+
+While it searches, the popup says "Searching 3 of 8… (publik API)" or "Searching 3 of 8… (your
+Brave Search API key)", with **Cancel**: no further search is sent, and what has finished is
+shown.
+
+The report shows your text with each searched sentence marked: a red underline for **Found on the
+web**, an amber one for **Similar text**, none when nothing matched. Above it, one line sums up:
+"Found on the web: 2 of 8 checked sentences · Similar text: 1". Click a marked sentence to list
+its sources, strongest first: the page's title, its site, its date when the search gave one, and
+the label, with three buttons:
+
+- **Open** opens the page in your browser.
+- **Copy link** puts its address on the clipboard.
+- **Copy citation** puts a citation on the clipboard, in the style of the menu beside it: APA 7,
+  MLA 9 or Chicago 18. Redpen remembers the style.
+
+Below the sources, always: "Redpen compares your text with search result snippets and does not
+open the pages. A match means the words appear on the web, not that they were copied. Check a
+citation against the page before you use it." Redpen compares your phrase with the few lines of
+text each search result shows; it never downloads a page. "Found on the web" means at least six
+tenths of the phrase's three-word runs are in a result's text, "Similar text" at least three
+tenths.
+
+For a page titled "Coral reefs of the world" at `https://www.example.org/reefs/coral`, dated
+2026-09-30 and looked up on 26 October 2026, the citations are:
+
+| Style | Citation |
+|---|---|
+| APA 7 | Coral reefs of the world. (2026, September 30). example.org. https://www.example.org/reefs/coral |
+| MLA 9 | "Coral reefs of the world." example.org, 30 Sept. 2026, www.example.org/reefs/coral. Accessed 26 Oct. 2026. |
+| Chicago 18 | example.org. "Coral reefs of the world." September 30, 2026. https://www.example.org/reefs/coral. |
+
+When the search gave no date, APA writes "(n.d.)" and "Retrieved October 26, 2026, from" before
+the address, MLA leaves the date out, and Chicago writes "Accessed October 26, 2026." in its
+place. A citation is built from the search result alone, so check the title and the date against
+the page.
+
+The last line says who searched and what it cost: "Searched with publik API · 8 searches · $0.08 ·
+$3.04 of publik balance", or "Searched with your Brave Search API key · 8 searches". Redpen
+remembers search results as long as it remembers AI answers (Settings → Privacy), so checking the
+same text again sends nothing and costs $0.00.
+
+### When a search fails
+
+Redpen never repeats a search on publik API by itself. When something goes wrong the report keeps
+what finished and says "Stopped after 2 of 8 searches", with the reason:
+
+| What happened | The report says |
+|---|---|
+| the publik balance ran out | publik's own message, one link (**Sign in with publik**, or **Add a plan or pack** once linked), and "Or use your own search key in Settings." |
+| the search provider behind publik API failed for one sentence | "The search provider failed for this sentence; nothing was charged." The check goes on, and **Try again** searches only that sentence |
+| publik API disconnected this computer | "publik API disconnected this computer." with **Reconnect** |
+| publik API is busy, or did not answer | "publik API is busy; try again in a moment" or "publik API did not answer within 30 seconds. Try again.", with **Try again** |
+| Brave Search refused your key | "Brave Search did not accept the key. Check it in Settings → Providers." |
+| Brave Search answered with an error | "Brave Search answered 429. Try again later." (after two more tries) |
+| no connection | "No connection. A plagiarism check needs a connection; checking still works." |
+
+### On the command line
+
+`redpen plagiarism --plan-only essay.txt` prints the plan and sends nothing: every sentence with
+its place in the text, its word count and what will happen to it. For a file that holds the two
+sentences "The harbour was quiet today. Two fishing boats waited beside the stone pier." (and
+enough more to reach 40 words) the plan begins
+
+```json
+{"plan":{"sentences":[{"index":0,"start":0,"end":28,"words":5,"state":{"state":"too_short"}},{"index":1,"start":29,"end":76,"words":8,"state":{"state":"search","query":"\"Two fishing boats waited beside the stone pier\""}}
+```
+
+With a provider it prints the plan and the report:
+
+```sh
+REDPEN_SEARCH_KEY=... redpen plagiarism --provider own-key-env --style mla9 essay.txt
+PUBLIK_API_KEY=... redpen plagiarism --provider publik-env essay.txt
+```
+
+`--style apa7`, `mla9` or `chicago18` adds a `citation` to each source (`--accessed 2026-10-26`
+sets the access date; today otherwise). A text that is too short or too long prints
+`{"error":{"kind":"TooFew","message":"…"}}` and exits with code 1.
+
 ## Coming next
 
-In the order of `docs/ROADMAP.md`: the plagiarism check, and installers (with starting with the
-computer and the update check).
+In the order of `docs/ROADMAP.md`: installers (with starting with the computer and the update
+check).

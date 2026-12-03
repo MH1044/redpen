@@ -128,15 +128,11 @@ static TIME: LazyLock<Regex> = LazyLock::new(|| ascii(r"\b\d{1,2}[:.]\d{2}\b"));
 pub static MARKER: LazyLock<Regex> =
     LazyLock::new(|| ascii(r"\[(EMAIL|PHONE|IBAN|CARD|NUMBER)_\d+\]"));
 
-/// Replaces every email, IBAN, card number, phone number and long digit run in `text` with its
-/// marker, and returns the redacted text with the entities in order of first appearance.
-/// [`RewriteError::RedactionCollision`] when the text already holds something shaped like a
-/// marker, since its answer could not be restored safely.
-pub fn redact(text: &str) -> Result<(String, Vec<Entity>), RewriteError> {
-    if MARKER.is_match(text) {
-        return Err(RewriteError::RedactionCollision);
-    }
-    // Byte spans of the values found so far, each with its kind.
+/// Every email, IBAN, card number, phone number and long digit run in `text`, as byte spans with
+/// their kind, in text order. The kinds are searched in [`EntityKind::ORDER`], and a later kind
+/// never matches inside an earlier one's value. [`redact`] replaces exactly these and
+/// [`find_spans`] reports exactly these, so the two can never disagree.
+fn find_entities(text: &str) -> Vec<(usize, usize, EntityKind)> {
     let mut found: Vec<(usize, usize, EntityKind)> = Vec::new();
     for kind in EntityKind::ORDER {
         for m in kind.pattern().find_iter(text) {
@@ -149,6 +145,28 @@ pub fn redact(text: &str) -> Result<(String, Vec<Entity>), RewriteError> {
         }
     }
     found.sort_by_key(|&(start, _, _)| start);
+    found
+}
+
+/// The byte ranges of everything [`redact`] would replace in `text`, in text order: the
+/// plagiarism check never searches a phrase that overlaps one (module 09, invariant 13). Unlike
+/// [`redact`] it refuses nothing: a text that already holds a marker is searched all the same.
+pub fn find_spans(text: &str) -> Vec<std::ops::Range<usize>> {
+    find_entities(text)
+        .into_iter()
+        .map(|(start, end, _)| start..end)
+        .collect()
+}
+
+/// Replaces every email, IBAN, card number, phone number and long digit run in `text` with its
+/// marker, and returns the redacted text with the entities in order of first appearance.
+/// [`RewriteError::RedactionCollision`] when the text already holds something shaped like a
+/// marker, since its answer could not be restored safely.
+pub fn redact(text: &str) -> Result<(String, Vec<Entity>), RewriteError> {
+    if MARKER.is_match(text) {
+        return Err(RewriteError::RedactionCollision);
+    }
+    let found = find_entities(text);
 
     let mut entities: Vec<Entity> = Vec::new();
     let mut out = String::with_capacity(text.len());
@@ -389,6 +407,28 @@ mod tests {
         );
         let labels: Vec<&str> = EntityKind::ORDER.iter().map(|k| k.label()).collect();
         assert_eq!(labels, ["EMAIL", "IBAN", "CARD", "PHONE", "NUMBER"]);
+    }
+
+    #[test]
+    fn spans_are_exactly_what_redact_replaces() {
+        let text = "Ask ana@example.com or 020 7946 0958 about order 123456789, not 2026-09-29.";
+        let spans = find_spans(text);
+        let found: Vec<&str> = spans.iter().map(|r| &text[r.clone()]).collect();
+        assert_eq!(found, ["ana@example.com", "020 7946 0958", "123456789"]);
+        // Putting a marker over each span gives redact's own text.
+        let (redacted, entities) = redact(text).unwrap();
+        let mut rebuilt = String::new();
+        let mut at = 0;
+        for (span, entity) in spans.iter().zip(&entities) {
+            rebuilt.push_str(&text[at..span.start]);
+            rebuilt.push_str(&entity.marker);
+            at = span.end;
+        }
+        rebuilt.push_str(&text[at..]);
+        assert_eq!(rebuilt, redacted);
+        assert!(find_spans("Nothing private here, on 2026-09-29 at 10.30.").is_empty());
+        // No refusal: a marker in the text does not stop the search for spans.
+        assert_eq!(find_spans("[EMAIL_1] and bob@example.com").len(), 1);
     }
 
     #[test]

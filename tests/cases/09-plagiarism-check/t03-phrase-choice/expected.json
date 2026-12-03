@@ -1,0 +1,36 @@
+{
+  "plan": {
+    "sentences": [
+      {
+        "index": 0,
+        "start": 0,
+        "end": 137,
+        "words": 20,
+        "state": {
+          "state": "search",
+          "query": "\"that seventeen northern harbours through several winters quietly gathered remarkable merchants because\""
+        }
+      },
+      {
+        "index": 1,
+        "start": 138,
+        "end": 288,
+        "words": 24,
+        "state": {
+          "state": "search",
+          "query": "\"We had to ask if you can send the new list to\""
+        }
+      },
+      {
+        "index": 2,
+        "start": 289,
+        "end": 391,
+        "words": 15,
+        "state": {
+          "state": "private_details"
+        }
+      }
+    ],
+    "not_searched": 0
+  }
+}

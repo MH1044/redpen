@@ -15,6 +15,8 @@ import {
   providerStatus,
   providerTest,
   publikConnect,
+  searchKeyClear,
+  searchKeySave,
   publikDisconnect,
   publikRefresh,
   sentLogClear,
@@ -47,6 +49,7 @@ import {
   settingsTarget,
   styleOf,
   toggleCategory,
+  webSearchLine,
   type ProvidersEffect,
   type ProvidersEvent,
   type ProvidersState,
@@ -87,6 +90,8 @@ export default function Settings() {
   const [status, setStatus] = useState<ProviderStatus | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [providers, setProvidersState] = useState<ProvidersState>(NO_PROVIDER)
+  // Opened at Web search (from the popup's search consent): that section is brought into view.
+  const [searchFocus, setSearchFocus] = useState(target.section === 'search')
   const providersRef = useRef<ProvidersState>(NO_PROVIDER)
   // Reading the wallet when Settings opens (docs/ARCHITECTURE.md §8).
   const [wallet, setWallet] = useState<Wallet>({ checking: false, failure: null })
@@ -194,7 +199,9 @@ export default function Settings() {
   const onOpen = useEffectEvent((payload: unknown) => {
     const t = settingsTarget(payload)
     setTab(t.tab)
-    if (!t.section) return
+    setSearchFocus(t.section === 'search')
+    // Web search is not an AI provider: it is shown, and nothing is chosen.
+    if (!t.section || t.section === 'search') return
     const section = t.section
     void providerStatus()
       .then((st) => {
@@ -283,6 +290,7 @@ export default function Settings() {
               update={update}
               reload={reload}
               refreshStatus={refreshStatus}
+              searchFocus={searchFocus}
             />
           </fieldset>
         )}
@@ -446,6 +454,7 @@ function Providers({
   update,
   reload,
   refreshStatus,
+  searchFocus = false,
 }: {
   settings: SettingsView | null
   status: ProviderStatus | null
@@ -457,6 +466,7 @@ function Providers({
   update: Update
   reload: () => Promise<unknown>
   refreshStatus: () => void
+  searchFocus?: boolean
 }) {
   const publikReady = Boolean(status?.publik)
   return (
@@ -518,7 +528,119 @@ function Providers({
       {state.pane === 'local' && settings && (
         <Local settings={settings} local={local} checkLocal={checkLocal} update={update} />
       )}
+      {settings && (
+        <WebSearch
+          settings={settings}
+          publikReady={publikReady}
+          reload={reload}
+          focus={searchFocus}
+        />
+      )}
     </>
+  )
+}
+
+/**
+ * Web search (module 09): what the plagiarism check searches with. A saved Brave Search API key
+ * always comes first; otherwise publik API once it is chosen here or on the search consent. A
+ * local model cannot search the web. The key goes to the shell and never comes back.
+ */
+function WebSearch({
+  settings,
+  publikReady,
+  reload,
+  focus,
+}: {
+  settings: SettingsView
+  publikReady: boolean
+  reload: () => Promise<unknown>
+  focus: boolean
+}) {
+  const [key, setKey] = useState('')
+  const [line, setLine] = useState<{ text: string; ok: boolean } | null>(null)
+  const section = useRef<HTMLElement | null>(null)
+  const saved = Boolean(settings.search_key_saved)
+  const search = settings.providers.search
+
+  useEffect(() => {
+    if (focus) section.current?.scrollIntoView?.({ block: 'start' })
+  }, [focus])
+
+  const failed = (e: unknown) => setLine({ text: asCommandError(e).message, ok: false })
+  const save = () => {
+    setLine(null)
+    searchKeySave(key)
+      .then(() => {
+        setKey('')
+        setLine({ text: 'Saved.', ok: true })
+        return reload()
+      })
+      .catch(failed)
+  }
+  const test = () => {
+    setLine({ text: CHECKING, ok: true })
+    providerTest('search_key')
+      .then((r) => setLine({ text: r.message, ok: r.ok }))
+      .catch(failed)
+  }
+  const clear = () => {
+    searchKeyClear()
+      .then(() => {
+        setLine({ text: 'Your search key was removed.', ok: true })
+        return reload()
+      })
+      .catch(failed)
+  }
+  const usePublik = () => {
+    setProviders({ search: 'publik' })
+      .then(() => reload())
+      .catch(failed)
+  }
+
+  return (
+    <section className="provider" aria-label="Web search" ref={section}>
+      <h2>Web search</h2>
+      <p>{webSearchLine(saved, search, publikReady)}</p>
+      <p className="hint">
+        A plagiarism check sends up to eight short phrases from the text you selected to a web
+        search, and only when you press Plagiarism check. A local model cannot search the web.
+      </p>
+      {!saved && publikReady && search !== 'publik' && (
+        <div className="buttons">
+          <button type="button" onClick={usePublik}>
+            Use publik API for web search
+          </button>
+        </div>
+      )}
+      <label className="field">
+        Brave Search API key (for plagiarism checking)
+        <input
+          type="password"
+          value={key}
+          autoComplete="off"
+          placeholder={saved ? 'Saved (type a new key to replace it)' : ''}
+          onChange={(e) => setKey(e.target.value)}
+        />
+      </label>
+      <div className="buttons">
+        <button type="button" onClick={save} disabled={!key.trim()}>
+          Save search key
+        </button>
+        <button type="button" onClick={test} disabled={!saved}>
+          Test search key
+        </button>
+        {saved && (
+          <button type="button" onClick={clear}>
+            Remove search key
+          </button>
+        )}
+      </div>
+      {line && (
+        <p className={line.ok ? 'notice' : 'message'} role={line.ok ? 'status' : 'alert'}>
+          {line.text}
+        </p>
+      )}
+    </section>
   )
 }
 

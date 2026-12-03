@@ -1,18 +1,22 @@
 //! The subcommands of `redpen` (docs/ARCHITECTURE.md §5), one file each, and what they share:
 //! option parsing, reading the input file, and the exit codes.
 //!
-//! Exit codes: 0 success; 1 a gate that measured a failure (`check-speed`, `eval-rewrite`); 2 a
+//! Exit codes: 0 success; 1 a gate that measured a failure (`check-speed`, `eval-rewrite`,
+//! `eval-plagiarism`) or a selection `plagiarism` cannot check (`TooFew`, `TooMany`); 2 a
 //! usage error, a file that cannot be read as UTF-8 text, or a text the checker refused
 //! (`TooLong`); 3 a provider call that failed (`chat`: an `AiError`, an unrecorded request
-//! included) or a rewrite that gave no result (`rewrite`, `prompt`, `redact`: a `RewriteError`,
-//! refusals before any request included).
+//! included; `plagiarism`: a request its recording does not hold) or a rewrite that gave no
+//! result (`rewrite`, `prompt`, `redact`: a `RewriteError`, refusals before any request
+//! included).
 
 pub mod chat;
 pub mod check;
 pub mod check_speed;
 pub mod diff;
+pub mod eval_plagiarism;
 pub mod eval_rewrite;
 pub mod fix_all;
+pub mod plagiarism;
 pub mod prompt;
 pub mod redact;
 pub mod rewrite;

@@ -1,0 +1,179 @@
+{
+  "format": "redpen-recording/1",
+  "entries": [
+    {
+      "request_sha256": "90a257674b1ec707ab8943cfd81f0a551fd5633a8a02b58df668a440a635c5f8",
+      "source": "hand-written",
+      "request": {
+        "q": "\"Coral reefs grow slowly in warm shallow water near the coast\"",
+        "count": 5
+      },
+      "status": 200,
+      "headers": {
+        "x-publik-charge-micros": "10000"
+      },
+      "body": {
+        "results": [
+          {
+            "url": "https://ocean.example.net/growth",
+            "title": "How fast do reefs grow?",
+            "snippet": "Most reefs grow slowly in warm currents, adding a few millimetres a year.",
+            "site": "ocean.example.net",
+            "age": "3 days ago"
+          },
+          {
+            "url": "https://ferry.example.com/timetable",
+            "title": "Coastal ferry timetable",
+            "snippet": "Timetables for the coastal ferry, summer and winter.",
+            "site": "ferry.example.com",
+            "age": null
+          },
+          {
+            "url": "https://www.example.org/reefs/coral",
+            "title": "Coral reefs of the world",
+            "snippet": "<strong>Coral reefs grow slowly</strong> in warm shallow water near the coast, and only where the sea stays clear.",
+            "site": "www.example.org",
+            "age": "2026-09-30"
+          }
+        ],
+        "charge_micros": 10000
+      }
+    },
+    {
+      "request_sha256": "0e75d85d680de8400868f69ecabbe21cc98e870fda5a5c3379edd5fdbd20aedf",
+      "source": "hand-written",
+      "request": {
+        "q": "\"A single reef can shelter thousands of different fish species\"",
+        "count": 5
+      },
+      "status": 200,
+      "headers": {
+        "x-publik-charge-micros": "10000"
+      },
+      "body": {
+        "results": [
+          {
+            "url": "https://museum.example.org/hours",
+            "title": "Harbour museum",
+            "snippet": "Opening hours of the harbour museum and its cafe.",
+            "site": "museum.example.org",
+            "age": null
+          }
+        ],
+        "charge_micros": 10000
+      }
+    },
+    {
+      "request_sha256": "106759af669054aa3dfde3589b630c24313efefe6694d8985fbac6b461b9f99f",
+      "source": "hand-written",
+      "request": {
+        "q": "\"Storms break the fragile branches and scatter them across the lagoon\"",
+        "count": 5
+      },
+      "status": 200,
+      "headers": {
+        "x-publik-charge-micros": "10000"
+      },
+      "body": {
+        "results": [
+          {
+            "url": "https://weather.example.com/storms/lagoons",
+            "title": "Storm damage in lagoons",
+            "snippet": "Heavy waves snap the fragile branches and scatter them over the seabed.",
+            "site": "weather.example.com",
+            "age": null
+          }
+        ],
+        "charge_micros": 10000
+      }
+    },
+    {
+      "request_sha256": "760b1431e373e9eba69c20599d3cfd4b527f5a4781ae0a76187dd83fab836a7f",
+      "source": "hand-written",
+      "request": {
+        "q": "\"Divers measured the damaged sections every spring for eleven years\"",
+        "count": 5
+      },
+      "status": 200,
+      "headers": {
+        "x-publik-charge-micros": "10000"
+      },
+      "body": {
+        "results": [],
+        "charge_micros": 10000
+      }
+    },
+    {
+      "request_sha256": "79b457ed57e7a379328772bc6b6c951b8e11fe7674d650cee75cbf3a1eec48b9",
+      "source": "hand-written",
+      "request": {
+        "q": "\"Warmer seasons bleach the coral and leave pale skeletons behind\"",
+        "count": 5
+      },
+      "status": 200,
+      "headers": {
+        "x-publik-charge-micros": "10000"
+      },
+      "body": {
+        "results": [
+          {
+            "url": "https://www.reefwatch.example/bleaching",
+            "title": "Bleaching explained",
+            "snippet": "Hot seasons bleach the coral and leave pale reefs that recover slowly &amp; unevenly.",
+            "site": "www.reefwatch.example",
+            "age": "2025-03-04"
+          }
+        ],
+        "charge_micros": 10000
+      }
+    },
+    {
+      "request_sha256": "13d08800e8fd49f461a558d7cb197654a9b394659501cd86a283f5c6c442eb62",
+      "source": "hand-written",
+      "request": {
+        "q": "\"Local fishing crews agreed to rest the northern banks each winter\"",
+        "count": 5
+      },
+      "status": 200,
+      "headers": {
+        "x-publik-charge-micros": "10000"
+      },
+      "body": {
+        "results": [],
+        "charge_micros": 10000
+      }
+    },
+    {
+      "request_sha256": "c1ec19c7276e4a7766659dfa1b4dcbe2bef746fccda5d407e60c3e1dc1c9ae7b",
+      "source": "hand-written",
+      "request": {
+        "q": "\"Young coral settled on the cleared rock within three seasons\"",
+        "count": 5
+      },
+      "status": 200,
+      "headers": {
+        "x-publik-charge-micros": "10000"
+      },
+      "body": {
+        "results": [],
+        "charge_micros": 10000
+      }
+    },
+    {
+      "request_sha256": "03291e0ee6255b3dcf0994fe23fdb0dd7e314fff67f42c7bdab8b8ab8fd9c4c6",
+      "source": "hand-written",
+      "request": {
+        "q": "\"The survey team published its tables for anyone to check\"",
+        "count": 5
+      },
+      "status": 200,
+      "headers": {
+        "x-publik-charge-micros": "10000"
+      },
+      "body": {
+        "results": [],
+        "charge_micros": 10000
+      }
+    }
+  ]
+}

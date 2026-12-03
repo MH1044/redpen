@@ -204,6 +204,17 @@ fn scrub_results(results: &[Value]) -> Vec<Value> {
                     m.insert(key.into(), v.clone());
                 }
             }
+            // Brave names the same three things differently; they are kept under the names
+            // the search results use, so a recorded Brave answer reads like a publik one.
+            for (from, to) in [
+                ("/description", "snippet"),
+                ("/meta_url/hostname", "site"),
+                ("/page_age", "age"),
+            ] {
+                if let Some(v) = r.pointer(from).filter(|_| !m.contains_key(to)) {
+                    m.insert(to.into(), v.clone());
+                }
+            }
             Value::Object(m)
         })
         .collect()

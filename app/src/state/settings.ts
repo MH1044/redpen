@@ -9,6 +9,7 @@ import type {
   ConnectOutcome,
   Dialect,
   ProvidersSection,
+  SearchChoice,
   SettingsTab,
   Style,
 } from '../ipc'
@@ -54,7 +55,7 @@ export function sortedEntries<T extends { term: string }>(entries: readonly T[])
   })
 }
 
-const SECTIONS: readonly ProvidersSection[] = ['publik', 'own_key', 'local']
+const SECTIONS: readonly ProvidersSection[] = ['publik', 'own_key', 'local', 'search']
 
 /** Where Settings opens: a tab and, on Providers, a section. */
 export interface SettingsTarget {
@@ -242,7 +243,10 @@ export function providersReduce(
   switch (event.type) {
     case 'loaded': {
       // A section asked for (from the popup's consent view) is a choice the user made there.
-      if (event.section) return choose(event.section, event.publikReady)
+      // Web search is not an AI provider: the window scrolls to it and chooses nothing.
+      if (event.section && event.section !== 'search') {
+        return choose(event.section, event.publikReady)
+      }
       // A choice made in the window before the settings arrived stands.
       if (state.chosen !== null) return { state, effects: [] }
       const chosen = event.chat
@@ -277,4 +281,19 @@ export function providersReduce(
         effects: [],
       }
   }
+}
+
+// Settings → Providers → Web search (module 09).
+
+/** What Web search says about the search a plagiarism check uses now. */
+export function webSearchLine(
+  searchKeySaved: boolean,
+  search: SearchChoice | null,
+  publikReady: boolean,
+): string {
+  if (searchKeySaved) return 'Plagiarism checks search with your Brave Search API key.'
+  if (search === 'publik' && publikReady) {
+    return 'Plagiarism checks search with publik API: one cent a search, at most $0.08 a check.'
+  }
+  return 'Not set up yet: the first press of Plagiarism check asks how to search.'
 }

@@ -14,6 +14,7 @@ adds them.
 | async-trait | MIT OR Apache-2.0 | The async `HttpTransport` and `Sleeper` traits |
 | harper-core | Apache-2.0 | Grammar, spelling and style checking on this computer, pinned at `=3.0.0` (module 01); it brings Harper's `harper-brill`, `harper-pos-utils` and `harper-thesaurus` (Apache-2.0) |
 | unicode-segmentation | MIT OR Apache-2.0 | UAX #29 words: the 1,000-word text of the `check-speed` gate; a rewrite's word count, its `max_tokens`, the minimal-edit guard and the word diff (module 04) |
+| unicode-normalization | MIT OR Apache-2.0 | NFKC, so a searched phrase and a result snippet compare alike whatever form their letters are written in (module 09); it brings `tinyvec` (Zlib OR Apache-2.0 OR MIT) |
 | jsonschema | MIT | Every AI answer checked against its schema before use (module 04), built with default features off so it never fetches a remote `$ref` or reads a file; it brings `referencing`, `fancy-regex`, `fraction`, `email_address` and their companions under permissive licences the licence gate checks, among them `borrow-or-share` (MIT-0, MIT without the notice condition) through `fluent-uri` |
 | regex | MIT OR Apache-2.0 | Redaction's patterns and the cleaning of AI answers (module 04); the source-hygiene test's patterns |
 | similar | Apache-2.0 | Myers' diff for the word diff and the minimal-edit guard (module 04), called without a deadline so it never reads the clock |

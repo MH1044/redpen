@@ -81,7 +81,7 @@ pub fn open_link(service: &PublikService, kind: LinkKind) -> Result<(), LinkErro
 
 /// The system browser. The URL is an `https` address without spaces or control characters
 /// (`PublikService::account_link` checks it), handed over as one argument, never through a shell.
-mod browser {
+pub(crate) mod browser {
     #[cfg(windows)]
     pub fn open(url: &str) -> std::io::Result<()> {
         use windows::Win32::UI::Shell::ShellExecuteW;

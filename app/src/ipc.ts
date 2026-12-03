@@ -32,6 +32,8 @@ export const COMMANDS = [
   'settings_update',
   'own_key_save',
   'own_key_clear',
+  'search_key_save',
+  'search_key_clear',
   'provider_test',
   'local_models',
   'usage_month',
@@ -41,6 +43,14 @@ export const COMMANDS = [
   'app_pause',
   'open_settings',
   'welcome_done',
+  'plagiarism_check',
+  'plagiarism_retry_failed',
+  'plagiarism_cancel',
+  'search_consent_info',
+  'search_choose',
+  'copy_citation',
+  'copy_link',
+  'open_result',
 ] as const
 
 export type Command = (typeof COMMANDS)[number]
@@ -51,6 +61,8 @@ export const STATUS_EVENT = 'status://publik'
 export const POPUP_OPEN_EVENT = 'popup://open'
 /** The event that tells an open Settings window which tab (and section) to show. */
 export const SETTINGS_OPEN_EVENT = 'settings://open'
+/** The event that says how far a plagiarism check is; its payload is `PlagiarismProgress`. */
+export const PLAGIARISM_PROGRESS_EVENT = 'plagiarism_progress'
 
 /** True inside the Tauri web view; false in a browser and under the test runner. */
 export function insideTauri(): boolean {
@@ -361,6 +373,8 @@ export type Platform = 'windows' | 'linux_x11' | 'linux_wayland'
  */
 export type SettingsView = Settings & {
   own_key_saved?: boolean
+  /** Whether a Brave Search API key is saved for plagiarism checks (never the key). */
+  search_key_saved?: boolean
   read_only?: boolean
   hotkey_problem?: string | null
   platform?: Platform
@@ -393,9 +407,21 @@ export interface ProviderTest {
   message: string
 }
 
-/** The Test buttons: the own key's model list, or Ollama on this computer. */
-export function providerTest(kind: 'own_key' | 'local'): Promise<ProviderTest> {
+/**
+ * The Test buttons: the own key's model list, Ollama on this computer, or one web search for
+ * `redpen` with the saved Brave Search API key.
+ */
+export function providerTest(kind: 'own_key' | 'local' | 'search_key'): Promise<ProviderTest> {
   return invoke<ProviderTest>('provider_test', { kind })
+}
+
+/** The Brave Search API key for plagiarism checks: it goes to `secrets.json` and never comes back. */
+export function searchKeySave(key: string): Promise<void> {
+  return invoke<void>('search_key_save', { key })
+}
+
+export function searchKeyClear(): Promise<void> {
+  return invoke<void>('search_key_clear')
 }
 
 export interface LocalModel {
@@ -486,7 +512,8 @@ export function dictionaryExport(): Promise<string> {
 }
 
 export type SettingsTab = 'general' | 'providers' | 'privacy' | 'dictionary' | 'about'
-export type ProvidersSection = 'publik' | 'own_key' | 'local'
+/** A section of Providers a button can open at; `search` is Web search (module 09). */
+export type ProvidersSection = 'publik' | 'own_key' | 'local' | 'search'
 
 /** Opens Settings at a tab and, on Providers, a section. */
 export function openSettings(tab: SettingsTab, section?: ProvidersSection): Promise<void> {
@@ -496,4 +523,133 @@ export function openSettings(tab: SettingsTab, section?: ProvidersSection): Prom
 /** The welcome window's Close. */
 export function welcomeDone(): Promise<void> {
   return invoke<void>('welcome_done')
+}
+
+// The plagiarism check (module 09). The interface names a result by its id and never passes an
+// address: Open and Copy link are the shell's.
+
+/** Which web search a check used. */
+export type SearchKind = 'publik' | 'own_key'
+export type PlagiarismLabel = 'found' | 'similar'
+
+/** What happens to one sentence of the selection. */
+export type SentenceState =
+  | { state: 'search'; query: string }
+  | { state: 'too_short' }
+  | { state: 'quoted' }
+  | { state: 'private_details' }
+  | { state: 'not_selected' }
+
+/** One source of a sentence: a search result whose snippet matched. */
+export interface PlagiarismSource {
+  result_id: string
+  url: string
+  title: string
+  site: string
+  age: string | null
+  label: PlagiarismLabel
+  strength_permille: number
+}
+
+/** One sentence of the report; `start` and `end` are UTF-8 byte offsets in the text. */
+export interface ReportSentence {
+  index: number
+  start: number
+  end: number
+  state: SentenceState
+  label: PlagiarismLabel | null
+  searched: boolean
+  failed: string | null
+  sources: PlagiarismSource[]
+}
+
+/** Why a check stopped: the message, publik API's one link on a 402, and the one button. */
+export interface SearchStop {
+  message: string
+  link: string | null
+  action: 'reconnect' | 'try_again' | null
+}
+
+/** What `plagiarism_check` returns. */
+export interface PlagiarismReport {
+  sentences: ReportSentence[]
+  summary: string
+  not_checked: string[]
+  provider: SearchKind
+  provider_line: string
+  searches: number
+  charge_micros: number | null
+  stopped_after: number | null
+  stop: SearchStop | null
+  /** On publik API, the balance line after the check. */
+  balance_line?: string | null
+  /** On publik API, the claim state, which names a 402's one link. */
+  claim_state?: ClaimState | null
+  /** Whether Try again has sentences the search provider failed on. */
+  can_retry_failed?: boolean
+  /** The citation style remembered from the last Copy citation. */
+  citation_style?: CitationStyle
+}
+
+/** The search consent's strings: the disclosure with no publik credential, the cost line with one. */
+export interface SearchConsentInfo {
+  title: string
+  data_path: string
+  disclosure: string | null
+  cost_line: string | null
+}
+
+/** The `plagiarism_progress` payload. */
+export interface PlagiarismProgress {
+  session_id: string
+  done: number
+  total: number
+  provider: SearchKind
+}
+
+/** Runs the plagiarism check of the session's text: at most eight searches. */
+export function plagiarismCheck(sessionId: string): Promise<PlagiarismReport> {
+  return invoke<PlagiarismReport>('plagiarism_check', { session_id: sessionId })
+}
+
+/** Try again for the sentences the search provider failed on, and only those. */
+export function plagiarismRetryFailed(sessionId: string): Promise<PlagiarismReport> {
+  return invoke<PlagiarismReport>('plagiarism_retry_failed', { session_id: sessionId })
+}
+
+/** Cancel: no further search is sent; the running check answers with what finished. */
+export function plagiarismCancel(sessionId: string): Promise<void> {
+  return invoke<void>('plagiarism_cancel', { session_id: sessionId })
+}
+
+export function searchConsentInfo(): Promise<SearchConsentInfo> {
+  return invoke<SearchConsentInfo>('search_consent_info')
+}
+
+/**
+ * The search consent's choice. `publik` makes publik API the web search and resolves to the
+ * first-run card when this computer was just set up (else `null`); `own_key` opens Settings →
+ * Providers → Web search.
+ */
+export function searchChoose(choice: SearchKind): Promise<ConnectOutcome | null> {
+  return invoke<ConnectOutcome | null>('search_choose', { choice })
+}
+
+/** Puts the citation of a result on the clipboard and remembers the style. */
+export function copyCitation(
+  sessionId: string,
+  resultId: string,
+  style: CitationStyle,
+): Promise<void> {
+  return invoke<void>('copy_citation', { session_id: sessionId, result_id: resultId, style })
+}
+
+/** Puts a result's address on the clipboard. */
+export function copyLink(sessionId: string, resultId: string): Promise<void> {
+  return invoke<void>('copy_link', { session_id: sessionId, result_id: resultId })
+}
+
+/** Opens a result in the system browser. Redpen itself never requests the page. */
+export function openResult(sessionId: string, resultId: string): Promise<void> {
+  return invoke<void>('open_result', { session_id: sessionId, result_id: resultId })
 }

@@ -18,6 +18,8 @@
 //!   start from the platform's defaults.
 //! - Module 08: the personal dictionary (`dictionary.json`, [`commands::dictionary`]), read at
 //!   start so the checker knows its words, and the style preset a rewrite takes.
+//! - Module 09: the plagiarism check ([`commands::plagiarism`]): which web search a check uses,
+//!   the search consent, the report, Open, Copy link and Copy citation.
 
 pub mod commands;
 pub mod hotkeys;
@@ -47,6 +49,7 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, State, Wry};
 
 use commands::CommandError;
 use commands::dictionary::DictionaryService;
+use commands::plagiarism::SearchService;
 use commands::settings::SettingsService;
 use publik::{PublikOptions, PublikService, SharedSettings};
 use resolver::RedpenResolver;
@@ -84,6 +87,8 @@ pub struct AppState {
     pub settings: Arc<SettingsService>,
     /// The personal dictionary (`dictionary.json`), whose words the checker knows.
     pub dictionary: Arc<DictionaryService>,
+    /// Which web search a plagiarism check uses, and the searches themselves.
+    pub search: Arc<SearchService>,
     /// The clock (this month's usage).
     pub clock: Arc<dyn Clock>,
     /// A press of the shortcut is still capturing.
@@ -328,7 +333,7 @@ fn app_state(
         ai.clone(),
         resolver.clone(),
         clock.clone(),
-        sleeper,
+        sleeper.clone(),
     ));
     // Read before the checker is first built, so the first popup already knows the words.
     let dictionary = Arc::new(DictionaryService::new(
@@ -344,20 +349,28 @@ fn app_state(
     )
     .with_ai(ai.clone())
     .with_desktop(platform, accessibility_probe());
-    let publik = PublikService::new(
-        transport,
+    let publik = Arc::new(PublikService::new(
+        transport.clone(),
         options,
         config_dir.to_path_buf(),
-        settings,
+        settings.clone(),
         status,
+    ));
+    let search = SearchService::new(
+        transport,
+        sleeper,
+        config_dir.to_path_buf(),
+        settings,
+        publik.clone(),
     );
     AppState {
-        publik: Arc::new(publik),
+        publik,
         resolver,
         ai,
         sessions,
         settings: Arc::new(settings_service),
         dictionary,
+        search: Arc::new(search),
         clock,
         capturing: AtomicBool::new(false),
     }
@@ -444,6 +457,8 @@ pub fn run(mode: Mode) {
             commands::settings::settings_update,
             commands::settings::own_key_save,
             commands::settings::own_key_clear,
+            commands::settings::search_key_save,
+            commands::settings::search_key_clear,
             commands::settings::provider_test,
             commands::settings::local_models,
             commands::settings::usage_month,
@@ -453,6 +468,14 @@ pub fn run(mode: Mode) {
             commands::settings::app_pause,
             commands::settings::open_settings,
             commands::settings::welcome_done,
+            commands::plagiarism::plagiarism_check,
+            commands::plagiarism::plagiarism_retry_failed,
+            commands::plagiarism::plagiarism_cancel,
+            commands::plagiarism::search_consent_info,
+            commands::plagiarism::search_choose,
+            commands::plagiarism::copy_citation,
+            commands::plagiarism::copy_link,
+            commands::plagiarism::open_result,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();

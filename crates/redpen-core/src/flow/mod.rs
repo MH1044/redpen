@@ -4,9 +4,12 @@
 //! buffer ([`UndoBuffer`]). Each refuses before any synthetic key (invariants 3 and 4). Module 06
 //! adds [`session`]: the popup's sessions, which join the capture, Harper, the rewrite engine,
 //! Accept, Copy and Undo. Module 07 lets Accept answer what it did ([`Delivered`]): typed, or
-//! left on the clipboard where Redpen cannot type (Wayland).
+//! left on the clipboard where Redpen cannot type (Wayland). Module 09 adds [`plagiarism`]: the
+//! plagiarism check over a [`crate::provider::SearchProvider`], which the sessions run on their
+//! text.
 
 pub mod deliver;
+pub mod plagiarism;
 pub mod rewrite;
 pub mod session;
 

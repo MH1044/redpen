@@ -3,7 +3,7 @@
 //! 01 `check`, `fix-all` and the `check-speed` measurement; module 02 `chat` and the
 //! `--provider` choice; module 04 `rewrite`, `prompt`, `redact`, `diff`, the `eval-rewrite`
 //! measurement and `--provider publik-env`; module 08 `check --dictionary` and the four
-//! `--style` presets; `plagiarism` arrives with its module.
+//! `--style` presets; module 09 `plagiarism` and the `eval-plagiarism` measurement.
 
 mod cmd;
 mod providers;
@@ -25,6 +25,9 @@ Usage: redpen --version [--json]
        redpen redact FILE
        redpen diff OLD NEW
        redpen eval-rewrite [--provider P] [--recording R] CORPUS LANGUAGES
+       redpen plagiarism (--plan-only | --provider Q [--recording R])
+                         [--style T] [--accessed YYYY-MM-DD] FILE
+       redpen eval-plagiarism [--provider Q] [--recording R] CORPUS
        redpen --help
 
 D: american (the default), british, australian, canadian or indian.
@@ -35,7 +38,10 @@ WORDS: a text file of words Harper should not flag, one per line (# starts a com
 P: fake, local (Ollama on this computer), own-key (reads REDPEN_OWN_KEY,
    REDPEN_OWN_BASE_URL and REDPEN_OWN_MODEL) or publik-env (reads PUBLIK_API_KEY and
    PUBLIK_API_BASE_URL). R: a recording.json to answer from.
-eval-rewrite spends money on publik API: it asks before sending anything.
+Q: fake, publik-env (reads PUBLIK_API_KEY and PUBLIK_API_BASE_URL) or own-key-env (reads a
+   Brave Search API key from REDPEN_SEARCH_KEY). plagiarism --plan-only sends nothing.
+T: apa7, mla9 or chicago18: each source of the report then carries its citation.
+eval-rewrite and eval-plagiarism spend money on publik API: each asks before sending anything.
 ";
 
 fn main() {
@@ -64,6 +70,10 @@ fn run(args: &[String], input: &mut dyn BufRead, out: &mut dyn Write, err: &mut 
         Some("redact") => return cmd::redact::run(&args[1..], out, err),
         Some("diff") => return cmd::diff::run(&args[1..], out, err),
         Some("eval-rewrite") => return cmd::eval_rewrite::run(&args[1..], input, out, err),
+        Some("plagiarism") => return cmd::plagiarism::run(&args[1..], out, err),
+        Some("eval-plagiarism") => {
+            return cmd::eval_plagiarism::run(&args[1..], input, out, err);
+        }
         _ => {}
     }
     let mut version = false;
@@ -149,6 +159,8 @@ mod tests {
         assert!(out.contains("redpen diff OLD NEW"));
         assert!(out.contains("redpen prompt --action A"));
         assert!(out.contains("redpen rewrite --action A"));
+        assert!(out.contains("redpen plagiarism (--plan-only | --provider Q [--recording R])"));
+        assert!(out.contains("redpen eval-plagiarism [--provider Q] [--recording R] CORPUS"));
         let (code, out, _) = run_capturing(&[]);
         assert_eq!(code, 0);
         assert!(out.starts_with("Usage: redpen"));

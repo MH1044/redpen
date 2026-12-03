@@ -37,8 +37,8 @@ pub const SETTINGS_OPEN_EVENT: &str = "settings://open";
 
 /// Settings' tabs.
 pub const TABS: [&str; 5] = ["general", "providers", "privacy", "dictionary", "about"];
-/// Sections of the Providers tab a button can open at.
-pub const SECTIONS: [&str; 3] = ["publik", "own_key", "local"];
+/// Sections of the Providers tab a button can open at; `search` is Web search (module 09).
+pub const SECTIONS: [&str; 4] = ["publik", "own_key", "local", "search"];
 
 /// Whether the welcome window opens at this launch: only until it has been shown once.
 pub fn shows_welcome(s: &Settings) -> bool {

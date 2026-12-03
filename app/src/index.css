@@ -22,6 +22,7 @@
   --error-bg: #fee4e2;
   --error-text: #7a271a;
   --underline: #d92d20;
+  --similar: #dc6803;
   color: var(--text);
   background: var(--bg);
 }
@@ -43,6 +44,7 @@
     --error-bg: #55160c;
     --error-text: #fee4e2;
     --underline: #f97066;
+    --similar: #fdb022;
   }
 }
 
@@ -346,4 +348,79 @@ fieldset.plain {
 .sent-log pre {
   white-space: pre-wrap;
   margin: 0.2rem 0 0.6rem;
+}
+
+/* The plagiarism report (module 09): the text with each searched sentence marked. */
+.report-text {
+  max-height: 9.5rem;
+  overflow-y: auto;
+  padding: 0.5rem;
+  white-space: pre-wrap;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.report-text .sentence.found {
+  text-decoration: underline;
+  text-decoration-color: var(--underline);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+.report-text .sentence.similar {
+  text-decoration: underline;
+  text-decoration-color: var(--similar);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+.report-text .sentence[role='button'] {
+  cursor: pointer;
+}
+
+.report-text .sentence.selected {
+  background: var(--panel);
+}
+
+.summary {
+  font-weight: 600;
+}
+
+.not-checked {
+  margin: 0.25rem 0;
+  padding-left: 1.1rem;
+  color: var(--muted);
+}
+
+.sources ul {
+  margin: 0.25rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sources .source {
+  margin-bottom: 0.5rem;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--underline);
+  border-radius: 6px;
+}
+
+.sources .source.similar {
+  border-left-color: var(--similar);
+}
+
+.sources .title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.sources .detail {
+  margin: 0.1rem 0 0.35rem;
+  color: var(--muted);
+}
+
+.citation-menu {
+  display: inline-flex;
+  gap: 0.25rem;
 }

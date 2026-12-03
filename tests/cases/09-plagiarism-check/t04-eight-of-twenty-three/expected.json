@@ -1,0 +1,222 @@
+{
+  "plan": {
+    "sentences": [
+      {
+        "index": 0,
+        "start": 0,
+        "end": 66,
+        "words": 11,
+        "state": {
+          "state": "search",
+          "query": "\"The lantern near the old harbour was painted bright crimson again\""
+        }
+      },
+      {
+        "index": 1,
+        "start": 67,
+        "end": 129,
+        "words": 11,
+        "state": {
+          "state": "not_selected"
+        }
+      },
+      {
+        "index": 2,
+        "start": 130,
+        "end": 192,
+        "words": 11,
+        "state": {
+          "state": "not_selected"
+        }
+      },
+      {
+        "index": 3,
+        "start": 193,
+        "end": 259,
+        "words": 11,
+        "state": {
+          "state": "search",
+          "query": "\"The warehouse near the old harbour was painted bright white again\""
+        }
+      },
+      {
+        "index": 4,
+        "start": 260,
+        "end": 322,
+        "words": 11,
+        "state": {
+          "state": "not_selected"
+        }
+      },
+      {
+        "index": 5,
+        "start": 323,
+        "end": 387,
+        "words": 11,
+        "state": {
+          "state": "not_selected"
+        }
+      },
+      {
+        "index": 6,
+        "start": 388,
+        "end": 450,
+        "words": 11,
+        "state": {
+          "state": "search",
+          "query": "\"The tavern near the old harbour was painted bright grey again\""
+        }
+      },
+      {
+        "index": 7,
+        "start": 451,
+        "end": 519,
+        "words": 11,
+        "state": {
+          "state": "not_selected"
+        }
+      },
+      {
+        "index": 8,
+        "start": 520,
+        "end": 585,
+        "words": 11,
+        "state": {
+          "state": "not_selected"
+        }
+      },
+      {
+        "index": 9,
+        "start": 586,
+        "end": 651,
+        "words": 11,
+        "state": {
+          "state": "search",
+          "query": "\"The workshop near the old harbour was painted bright brown again\""
+        }
+      },
+      {
+        "index": 10,
+        "start": 652,
+        "end": 717,
+        "words": 11,
+        "state": {
+          "state": "not_selected"
+        }
+      },
+      {
+        "index": 11,
+        "start": 718,
+        "end": 782,
+        "words": 11,
+        "state": {
+          "state": "not_selected"
+        }
+      },
+      {
+        "index": 12,
+        "start": 783,
+        "end": 848,
+        "words": 11,
+        "state": {
+          "state": "not_selected"
+        }
+      },
+      {
+        "index": 13,
+        "start": 849,
+        "end": 911,
+        "words": 11,
+        "state": {
+          "state": "search",
+          "query": "\"The market near the old harbour was painted bright pink again\""
+        }
+      },
+      {
+        "index": 14,
+        "start": 912,
+        "end": 975,
+        "words": 11,
+        "state": {
+          "state": "not_selected"
+        }
+      },
+      {
+        "index": 15,
+        "start": 976,
+        "end": 1044,
+        "words": 11,
+        "state": {
+          "state": "not_selected"
+        }
+      },
+      {
+        "index": 16,
+        "start": 1045,
+        "end": 1110,
+        "words": 11,
+        "state": {
+          "state": "search",
+          "query": "\"The windmill near the old harbour was painted bright ivory again\""
+        }
+      },
+      {
+        "index": 17,
+        "start": 1111,
+        "end": 1176,
+        "words": 11,
+        "state": {
+          "state": "not_selected"
+        }
+      },
+      {
+        "index": 18,
+        "start": 1177,
+        "end": 1245,
+        "words": 11,
+        "state": {
+          "state": "not_selected"
+        }
+      },
+      {
+        "index": 19,
+        "start": 1246,
+        "end": 1312,
+        "words": 11,
+        "state": {
+          "state": "search",
+          "query": "\"The boathouse near the old harbour was painted bright amber again\""
+        }
+      },
+      {
+        "index": 20,
+        "start": 1313,
+        "end": 1376,
+        "words": 11,
+        "state": {
+          "state": "not_selected"
+        }
+      },
+      {
+        "index": 21,
+        "start": 1377,
+        "end": 1442,
+        "words": 11,
+        "state": {
+          "state": "not_selected"
+        }
+      },
+      {
+        "index": 22,
+        "start": 1443,
+        "end": 1508,
+        "words": 11,
+        "state": {
+          "state": "search",
+          "query": "\"The station near the old harbour was painted bright bronze again\""
+        }
+      }
+    ],
+    "not_searched": 15
+  }
+}

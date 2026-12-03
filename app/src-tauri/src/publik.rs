@@ -36,8 +36,7 @@ use redpen_core::provider::publik_errors::{
     provision_failed_message,
 };
 use redpen_core::provider::search::{
-    SEARCH_PATH, SEARCH_TIMEOUT_SECONDS, parse_search_answer, search_body, search_error,
-    search_transport_error,
+    parse_search_answer, publik_search_request, search_error, search_transport_error,
 };
 use redpen_core::provider::{
     AiError, ClaimState, ProviderKind, ResolvedProvider, SearchError, SearchOutcome,
@@ -788,12 +787,8 @@ pub async fn search_tracked(
         .clone()
         .filter(|_| cred.has_key())
         .ok_or(SearchError::Disconnected)?;
-    let req = with_bearer(
-        HttpRequest::post_json(cred.url(SEARCH_PATH), search_body(q, count))
-            .header("Content-Type", HeaderValue::plain("application/json"))
-            .timeout(Duration::from_secs(SEARCH_TIMEOUT_SECONDS)),
-        &key,
-    );
+    // The one request of a publik search, built in the core (module 09).
+    let req = publik_search_request(&cred.base_url, &key, q, count);
     let resp = match t.send(req).await {
         Ok(resp) => resp,
         Err(e) => return Err(search_transport_error(e)),
@@ -1002,10 +997,7 @@ impl PublikService {
     /// `publik_connect`, after the user chose **Continue with publik API**: provisions, writes
     /// the status, makes publik API the AI provider, and returns the first-run card.
     pub async fn connect(&self) -> Result<ConnectOutcome, AiError> {
-        let cred = provision_with(self.transport.as_ref(), &self.options).await?;
-        let status = PublikStatus::new(cred.claim_state, cred.balance_micros, 0);
-        self.status.replace(status);
-        let status = self.status.current().expect("the status was just set");
+        let outcome = self.provision().await?;
         let patch = ProvidersPatch {
             chat: Some(ChatChoice::Publik),
             ..ProvidersPatch::default()
@@ -1013,7 +1005,39 @@ impl PublikService {
         if self.set_providers(patch).is_err() {
             tracing::warn!("publik API could not be saved as the AI provider");
         }
+        Ok(outcome)
+    }
+
+    /// Sets up this computer (`POST /installs`) and writes the status, without choosing publik
+    /// API for anything: [`PublikService::connect`] then makes it the AI provider, and the
+    /// search consent makes it the web search (module 09).
+    pub async fn provision(&self) -> Result<ConnectOutcome, AiError> {
+        let cred = provision_with(self.transport.as_ref(), &self.options).await?;
+        let status = PublikStatus::new(cred.claim_state, cred.balance_micros, 0);
+        self.status.replace(status);
+        let status = self.status.current().expect("the status was just set");
         Ok(ConnectOutcome::new(&cred, status))
+    }
+
+    /// **Continue with publik API** (or **Use publik API**) on the search consent: sets up this
+    /// computer if it is not yet (`Some`, with the first-run card), and makes publik API the
+    /// web search. The AI provider is left as it is.
+    pub async fn choose_for_search(&self) -> Result<Option<ConnectOutcome>, AiError> {
+        // Reconnect after publik API disconnected this computer provisions again under the kept
+        // install id, as for a rewrite.
+        let disconnected = self.status.current().is_some_and(|s| s.disconnected);
+        let outcome = match self.active_credential() {
+            Some(_) if !disconnected => None,
+            _ => Some(self.provision().await?),
+        };
+        let patch = ProvidersPatch {
+            search: Some(SearchChoice::Publik),
+            ..ProvidersPatch::default()
+        };
+        if self.set_providers(patch).is_err() {
+            tracing::warn!("publik API could not be saved as the web search");
+        }
+        Ok(outcome)
     }
 
     /// `publik_disconnect`: revoke (best effort), forget the key, keep `install_id`, forget the

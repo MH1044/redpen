@@ -15,7 +15,10 @@
 //! [`rewrite`] is the rewrite engine (module 04): the six actions' prompts, embedded at compile
 //! time from `prompts/`, answer parsing and cleaning, the minimal-edit guard, with
 //! [`redact`] (markers for private details), [`lang`] (language keeping), [`diff`] and
-//! [`words`]. The plagiarism check arrives with its module (docs/ROADMAP.md).
+//! [`words`]. [`plagiarism`] is the plagiarism check's work on this computer (module 09):
+//! sentences, the one short phrase searched for each, the eight chosen, snippet matching, the
+//! report and citations; the searches go through [`provider::SearchProvider`] and the check
+//! itself is [`flow::plagiarism`].
 
 pub mod check;
 pub mod clock;
@@ -23,6 +26,7 @@ pub mod diff;
 pub mod flow;
 pub mod lang;
 pub mod net;
+pub mod plagiarism;
 pub mod platform;
 pub mod provider;
 pub mod redact;

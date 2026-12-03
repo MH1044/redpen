@@ -1,0 +1,246 @@
+{
+  "plan": {
+    "sentences": [
+      {
+        "index": 0,
+        "start": 0,
+        "end": 61,
+        "words": 11,
+        "state": {
+          "state": "search",
+          "query": "\"Coral reefs grow slowly in warm shallow water near the coast\""
+        }
+      },
+      {
+        "index": 1,
+        "start": 62,
+        "end": 124,
+        "words": 10,
+        "state": {
+          "state": "search",
+          "query": "\"A single reef can shelter thousands of different fish species\""
+        }
+      },
+      {
+        "index": 2,
+        "start": 125,
+        "end": 194,
+        "words": 11,
+        "state": {
+          "state": "search",
+          "query": "\"Storms break the fragile branches and scatter them across the lagoon\""
+        }
+      },
+      {
+        "index": 3,
+        "start": 195,
+        "end": 262,
+        "words": 10,
+        "state": {
+          "state": "search",
+          "query": "\"Divers measured the damaged sections every spring for eleven years\""
+        }
+      },
+      {
+        "index": 4,
+        "start": 263,
+        "end": 327,
+        "words": 10,
+        "state": {
+          "state": "search",
+          "query": "\"Warmer seasons bleach the coral and leave pale skeletons behind\""
+        }
+      },
+      {
+        "index": 5,
+        "start": 328,
+        "end": 394,
+        "words": 11,
+        "state": {
+          "state": "search",
+          "query": "\"Local fishing crews agreed to rest the northern banks each winter\""
+        }
+      },
+      {
+        "index": 6,
+        "start": 395,
+        "end": 456,
+        "words": 10,
+        "state": {
+          "state": "search",
+          "query": "\"Young coral settled on the cleared rock within three seasons\""
+        }
+      },
+      {
+        "index": 7,
+        "start": 457,
+        "end": 514,
+        "words": 10,
+        "state": {
+          "state": "search",
+          "query": "\"The survey team published its tables for anyone to check\""
+        }
+      }
+    ],
+    "not_searched": 0
+  },
+  "report": {
+    "sentences": [
+      {
+        "index": 0,
+        "start": 0,
+        "end": 61,
+        "state": {
+          "state": "search",
+          "query": "\"Coral reefs grow slowly in warm shallow water near the coast\""
+        },
+        "label": "found",
+        "searched": true,
+        "failed": null,
+        "sources": [
+          {
+            "result_id": "p1",
+            "url": "https://www.example.org/reefs/coral",
+            "title": "Coral reefs of the world",
+            "site": "www.example.org",
+            "age": "2026-09-30",
+            "label": "found",
+            "strength_permille": 1000,
+            "citation": "example.org. \"Coral reefs of the world.\" September 30, 2026. https://www.example.org/reefs/coral."
+          },
+          {
+            "result_id": "p2",
+            "url": "https://ocean.example.net/growth",
+            "title": "How fast do reefs grow?",
+            "site": "ocean.example.net",
+            "age": "3 days ago",
+            "label": "similar",
+            "strength_permille": 333,
+            "citation": "ocean.example.net. \"How fast do reefs grow?\" Accessed October 26, 2026. https://ocean.example.net/growth."
+          }
+        ]
+      },
+      {
+        "index": 1,
+        "start": 62,
+        "end": 124,
+        "state": {
+          "state": "search",
+          "query": "\"A single reef can shelter thousands of different fish species\""
+        },
+        "label": null,
+        "searched": true,
+        "failed": null,
+        "sources": []
+      },
+      {
+        "index": 2,
+        "start": 125,
+        "end": 194,
+        "state": {
+          "state": "search",
+          "query": "\"Storms break the fragile branches and scatter them across the lagoon\""
+        },
+        "label": "similar",
+        "searched": true,
+        "failed": null,
+        "sources": [
+          {
+            "result_id": "p3",
+            "url": "https://weather.example.com/storms/lagoons",
+            "title": "Storm damage in lagoons",
+            "site": "weather.example.com",
+            "age": null,
+            "label": "similar",
+            "strength_permille": 444,
+            "citation": "weather.example.com. \"Storm damage in lagoons.\" Accessed October 26, 2026. https://weather.example.com/storms/lagoons."
+          }
+        ]
+      },
+      {
+        "index": 3,
+        "start": 195,
+        "end": 262,
+        "state": {
+          "state": "search",
+          "query": "\"Divers measured the damaged sections every spring for eleven years\""
+        },
+        "label": null,
+        "searched": true,
+        "failed": null,
+        "sources": []
+      },
+      {
+        "index": 4,
+        "start": 263,
+        "end": 327,
+        "state": {
+          "state": "search",
+          "query": "\"Warmer seasons bleach the coral and leave pale skeletons behind\""
+        },
+        "label": "found",
+        "searched": true,
+        "failed": null,
+        "sources": [
+          {
+            "result_id": "p4",
+            "url": "https://www.reefwatch.example/bleaching",
+            "title": "Bleaching explained",
+            "site": "www.reefwatch.example",
+            "age": "2025-03-04",
+            "label": "found",
+            "strength_permille": 625,
+            "citation": "reefwatch.example. \"Bleaching explained.\" March 4, 2025. https://www.reefwatch.example/bleaching."
+          }
+        ]
+      },
+      {
+        "index": 5,
+        "start": 328,
+        "end": 394,
+        "state": {
+          "state": "search",
+          "query": "\"Local fishing crews agreed to rest the northern banks each winter\""
+        },
+        "label": null,
+        "searched": true,
+        "failed": null,
+        "sources": []
+      },
+      {
+        "index": 6,
+        "start": 395,
+        "end": 456,
+        "state": {
+          "state": "search",
+          "query": "\"Young coral settled on the cleared rock within three seasons\""
+        },
+        "label": null,
+        "searched": true,
+        "failed": null,
+        "sources": []
+      },
+      {
+        "index": 7,
+        "start": 457,
+        "end": 514,
+        "state": {
+          "state": "search",
+          "query": "\"The survey team published its tables for anyone to check\""
+        },
+        "label": null,
+        "searched": true,
+        "failed": null,
+        "sources": []
+      }
+    ],
+    "summary": "Found on the web: 2 of 8 checked sentences · Similar text: 1",
+    "not_checked": [],
+    "provider": "publik",
+    "provider_line": "Searched with publik API · 8 searches · $0.08",
+    "searches": 8,
+    "charge_micros": 80000,
+    "stopped_after": null,
+    "stop": null
+  }
+}

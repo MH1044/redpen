@@ -67,7 +67,9 @@ pub struct TierContext {
 /// call) uses the cheapest tier.
 pub fn publik_tier(f: Feature, ctx: &TierContext) -> &'static str {
     match f {
-        Feature::FixGrammar | Feature::Test => PUBLIK_FAST,
+        // A search has no tier and never becomes a chat call; the cheapest is the answer if
+        // one is ever asked for.
+        Feature::FixGrammar | Feature::Test | Feature::Plagiarism => PUBLIK_FAST,
         Feature::Clearer
         | Feature::Shorter
         | Feature::MoreFormal

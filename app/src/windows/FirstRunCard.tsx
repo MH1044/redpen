@@ -10,7 +10,8 @@ const KEEP_WORKING =
  * once the computer is linked), which opens the account link by its kind, never a URL. In the
  * popup at $0.00 it has Try again for the pending action; in Settings it has none. Then the own
  * key and the local model, offered equally. As a banner (a balance above $0.00, the action
- * already sent) it shows the first three only.
+ * already sent) it shows the first three only. With `search` the pending action is a plagiarism
+ * check, which a local model cannot run: the one alternative is **Use my own search key**.
  */
 export default function FirstRunCard({
   card,
@@ -18,12 +19,14 @@ export default function FirstRunCard({
   onChoose,
   onTryAgain,
   banner = false,
+  search = false,
 }: {
   card: ConnectOutcome
   onAccount: (kind: 'claim' | 'add_credit') => void
   onChoose?: (choice: 'own_key' | 'local') => void
   onTryAgain?: () => void
   banner?: boolean
+  search?: boolean
 }) {
   const claimed = card.claim_state === 'claimed'
   return (
@@ -53,12 +56,17 @@ export default function FirstRunCard({
         <p className="or">
           Or:{' '}
           <button type="button" className="link-button" onClick={() => onChoose('own_key')}>
-            Use my own key
-          </button>{' '}
-          ·{' '}
-          <button type="button" className="link-button" onClick={() => onChoose('local')}>
-            Use a local model
+            {search ? 'Use my own search key' : 'Use my own key'}
           </button>
+          {!search && (
+            <>
+              {' '}
+              ·{' '}
+              <button type="button" className="link-button" onClick={() => onChoose('local')}>
+                Use a local model
+              </button>
+            </>
+          )}
         </p>
       )}
     </section>

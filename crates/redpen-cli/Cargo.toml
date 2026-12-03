@@ -19,6 +19,8 @@ name = "golden"
 harness = false
 
 [dependencies]
+# The search provider the `eval-plagiarism` gate wraps to read what its first search cost.
+async-trait = { workspace = true }
 redpen-core = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

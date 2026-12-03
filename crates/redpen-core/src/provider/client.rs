@@ -31,7 +31,8 @@ use super::local::{self, LocalModel, is_local_url, pick_local_model, tags_url};
 use super::publik_errors::map_publik_error;
 use super::resolved::{ProviderKind, ResolvedProvider};
 use super::retry::{is_retryable, retry_delays};
-use super::{ChatCall, ChatReply, Feature, StatusSink};
+use super::search::{self, SearchKind, SearchResult};
+use super::{CachePolicy, ChatCall, ChatReply, Feature, StatusSink};
 use crate::clock::{Clock, Sleeper};
 use crate::net::{
     HeaderValue, HttpRequest, HttpResponse, HttpTransport, TransportError, canonical_json, url_host,
@@ -405,6 +406,113 @@ impl AiClient {
     /// Settings → Privacy → the sent log's Clear.
     pub fn sent_log_clear(&self) -> Result<(), DbError> {
         self.db.sent_log_clear()
+    }
+
+    // Web search (module 09): what a plagiarism check keeps in `redpen.db`. The searches
+    // themselves go through a `SearchProvider`; the client only remembers, counts and logs.
+
+    /// The local day (`YYYY-MM-DD`) of the injected clock: the access date of a citation and
+    /// the day of `usage_daily`.
+    pub fn today(&self) -> String {
+        local_day(self.clock.now_ms(), self.clock.utc_offset_minutes())
+    }
+
+    /// The results remembered under a search's cache key ([`search::search_cache_key`]), with
+    /// the same expiry as rewrites: on disk for `remember_answers_days` (at most 7), in memory
+    /// only at 0.
+    pub fn search_cached(&self, key: &str) -> Option<Vec<SearchResult>> {
+        let now = self.clock.now_ms();
+        let days = self.privacy().remember_answers_days;
+        let json = match cache::placement(CachePolicy::Disk, days) {
+            Placement::Nowhere => None,
+            Placement::Memory => self.memory.get(key).map(|a| a.content),
+            Placement::Disk { days } => {
+                match self.db.cache_get(key, now - i64::from(days) * DAY_MS) {
+                    Ok(row) => row.map(|r| r.response_json),
+                    Err(_) => {
+                        tracing::warn!("the answer cache could not be read");
+                        None
+                    }
+                }
+                .or_else(|| self.memory.get(key).map(|a| a.content))
+            }
+        }?;
+        serde_json::from_str(&json).ok()
+    }
+
+    /// Remembers a search's results under its cache key. Only a search that answered is
+    /// remembered; a failed one caches nothing.
+    pub fn search_remember(
+        &self,
+        key: String,
+        kind: SearchKind,
+        results: &[SearchResult],
+        charge_micros: Option<u64>,
+    ) {
+        let json = serde_json::to_string(results).expect("search results serialise");
+        match cache::placement(CachePolicy::Disk, self.privacy().remember_answers_days) {
+            Placement::Nowhere => {}
+            Placement::Memory => self.memory.put(key, CachedAnswer { content: json }),
+            Placement::Disk { .. } => {
+                let row = CacheRow {
+                    key,
+                    provider: kind.as_str().to_string(),
+                    model: search::SEARCH_CACHE_NAME.to_string(),
+                    prompt_id: search::SEARCH_CACHE_NAME.to_string(),
+                    prompt_version: search::SEARCH_CACHE_VERSION,
+                    response_json: json,
+                    charge_micros,
+                    created_at_ms: self.clock.now_ms(),
+                };
+                if self.db.cache_put(&row).is_err() {
+                    tracing::warn!("the search results could not be cached");
+                }
+            }
+        }
+    }
+
+    /// One search is about to be sent: counted as one `plagiarism` call in `usage_daily` and,
+    /// while the sent log is on, logged with endpoint `/search` and the query as the text sent.
+    pub fn search_sent(&self, kind: SearchKind, q: &str, count: u8) {
+        let now = self.clock.now_ms();
+        self.search_usage(kind, 1, 0);
+        if self.privacy().sent_log {
+            let bytes = match kind {
+                SearchKind::Publik => canonical_json(&search::search_body(q, count)).len(),
+                SearchKind::OwnKey => search::percent_encode(q).len(),
+            };
+            let written = self.db.sent_log_add(
+                now,
+                kind.as_str(),
+                search::SEARCH_PATH,
+                Feature::Plagiarism.as_str(),
+                search::SEARCH_CACHE_NAME,
+                q,
+                u64::try_from(bytes).unwrap_or(u64::MAX),
+            );
+            if written.is_err() {
+                tracing::warn!("the sent log could not be written");
+            }
+        }
+    }
+
+    /// What a search charged on publik API, added to the day's `plagiarism` usage.
+    pub fn search_charged(&self, kind: SearchKind, charge_micros: u64) {
+        if charge_micros > 0 {
+            self.search_usage(kind, 0, charge_micros);
+        }
+    }
+
+    fn search_usage(&self, kind: SearchKind, calls: u64, micros: u64) {
+        let day = self.today();
+        let feature = Feature::Plagiarism.as_str();
+        if self
+            .db
+            .usage_add(&day, kind.as_str(), feature, calls, micros)
+            .is_err()
+        {
+            tracing::warn!("usage could not be counted");
+        }
     }
 
     // The parts of a call.
