@@ -1,9 +1,9 @@
-import { getVersion } from '@tauri-apps/api/app'
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { formatUsd, usageLine } from '../format'
 import {
   SETTINGS_OPEN_EVENT,
   STATUS_EVENT,
+  aboutInfo,
   appPause,
   asCommandError,
   cacheClear,
@@ -25,6 +25,7 @@ import {
   settingsGet,
   settingsUpdate,
   usageMonth,
+  type AboutInfo,
   type ChatChoice,
   type LocalModel,
   type ProviderStatus,
@@ -40,6 +41,7 @@ import {
   DIALECTS,
   NO_PROVIDER,
   TABS,
+  aboutSections,
   accountButton,
   addToBlocklist,
   blocklistEntry,
@@ -70,6 +72,10 @@ declare global {
 const PUBLIK_OFFLINE = "Can't reach publik API right now."
 /** Any Settings → Providers check in progress. */
 const CHECKING = 'Checking…'
+/** Settings → General: start with the system, off until turned on (module 10). */
+const START_WITH_OS = 'Start Redpen when I sign in'
+/** Settings → General: the daily update check, on until turned off (module 10). */
+const CHECK_FOR_UPDATES = 'Check for updates'
 
 type Update = (patch: SettingsPatch) => Promise<boolean>
 
@@ -422,6 +428,27 @@ function General({
         />{' '}
         Pause Redpen (the shortcut does nothing until you turn this off)
       </label>
+      <label className="row">
+        <input
+          type="checkbox"
+          checked={settings.ui.start_with_os}
+          onChange={(e) => void update({ ui: { start_with_os: e.target.checked } })}
+        />{' '}
+        {START_WITH_OS}
+      </label>
+      <label className="row">
+        <input
+          type="checkbox"
+          checked={settings.ui.update_check}
+          onChange={(e) => void update({ ui: { update_check: e.target.checked } })}
+        />{' '}
+        {CHECK_FOR_UPDATES}
+      </label>
+      <p className="hint">
+        Once a day Redpen asks GitHub which version is the newest. The request says only which
+        version of Redpen is asking. Nothing is downloaded: when there is a newer version, the tray
+        menu shows a link to its page.
+      </p>
     </>
   )
 }
@@ -1003,27 +1030,43 @@ function Privacy({ settings, update }: { settings: SettingsView; update: Update 
 // About.
 
 function About() {
-  const [version, setVersion] = useState<string | null>(null)
+  const [info, setInfo] = useState<AboutInfo | null>(null)
   useEffect(() => {
     let live = true
-    getVersion()
-      .then((v) => {
-        if (live && typeof v === 'string') setVersion(v)
+    aboutInfo()
+      .then((i) => {
+        if (live && i) setInfo(i)
       })
       .catch(() => undefined)
     return () => {
       live = false
     }
   }, [])
+  const sections = aboutSections(info?.third_party ?? [])
   return (
     <>
-      <h2>Redpen{version ? ` ${version}` : ''}</h2>
+      <h2>Redpen{info?.version ? ` ${info.version}` : ''}</h2>
       <p>Fix or rewrite your writing in any app. Free and open source.</p>
-      <p>Licence: MIT OR Apache-2.0, at your option.</p>
-      <p>
-        Third-party licences: <code>THIRD_PARTY.md</code>, which comes with the source, lists every
-        library Redpen uses and its licence.
+      <p>Licence: {info?.licence ?? 'MIT OR Apache-2.0'}, at your option.</p>
+      <h2>Third-party licences</h2>
+      <p className="hint">
+        What Redpen is built with, as <code>THIRD_PARTY.md</code> listed it when this version was
+        built.
       </p>
+      {sections.map((section) => (
+        <section key={section.title} className="third-party" aria-label={section.title}>
+          <h3>{section.title}</h3>
+          <ul>
+            {section.rows.map((row, i) => (
+              <li key={`${row.name}-${i}`}>
+                <strong>{row.name}</strong>
+                {row.licence ? ` (${row.licence})` : ''}
+                {row.used_for ? <span className="detail">: {row.used_for}</span> : null}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
     </>
   )
 }

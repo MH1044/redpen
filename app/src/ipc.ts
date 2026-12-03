@@ -51,6 +51,7 @@ export const COMMANDS = [
   'copy_citation',
   'copy_link',
   'open_result',
+  'about_info',
 ] as const
 
 export type Command = (typeof COMMANDS)[number]
@@ -441,6 +442,29 @@ export interface UsageMonth {
 
 export function usageMonth(): Promise<UsageMonth> {
   return invoke<UsageMonth>('usage_month')
+}
+
+// About (module 10).
+
+/** One row of `THIRD_PARTY.md`: a library, tool, model or other item Redpen uses. */
+export interface ThirdParty {
+  name: string
+  /** Empty when the row's table has no licence column. */
+  licence: string
+  used_for: string
+  /** The heading the row stands under in `THIRD_PARTY.md`. */
+  section: string
+}
+
+/** What the About screen shows; the list was read from `THIRD_PARTY.md` when the app was built. */
+export interface AboutInfo {
+  version: string
+  licence: string
+  third_party: ThirdParty[]
+}
+
+export function aboutInfo(): Promise<AboutInfo> {
+  return invoke<AboutInfo>('about_info')
 }
 
 /** One row of the opt-in "what was sent" log. */

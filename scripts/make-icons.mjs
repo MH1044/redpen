@@ -5,7 +5,7 @@
 //
 //   node scripts/make-icons.mjs [output directory]
 //
-// The packaging module replaces these with the designed icons.
+// The installers carry these until designed icons replace them.
 
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'

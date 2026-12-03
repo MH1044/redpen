@@ -20,7 +20,11 @@
 //!   start so the checker knows its words, and the style preset a rewrite takes.
 //! - Module 09: the plagiarism check ([`commands::plagiarism`]): which web search a check uses,
 //!   the search consent, the report, Open, Copy link and Copy citation.
+//! - Module 10: start at sign-in ([`autostart`], opt-in), the update check ([`updates`]: one
+//!   request at start and every 24 hours, never in a development build or a smoke run) with
+//!   its tray item, and the About screen's list ([`commands::about`]).
 
+pub mod autostart;
 pub mod commands;
 pub mod hotkeys;
 pub mod measure;
@@ -29,12 +33,13 @@ pub mod publik;
 pub mod resolver;
 pub mod status;
 pub mod tray;
+pub mod updates;
 pub mod windows;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, OnceLock, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Duration;
 
 use redpen_core::clock::{Clock, Sleeper, SystemClock, TokioSleeper};
@@ -97,6 +102,10 @@ pub struct AppState {
 
 /// The tray, kept so the pause state and the balance line can change.
 struct TrayState(Arc<tray::Tray<Wry>>);
+
+/// The newer release the update check found, kept so the tray item can open its page.
+#[derive(Default)]
+struct UpdateState(Mutex<Option<updates::UpdateInfo>>);
 
 /// Called by the interface once it has rendered (`app/src/ipc.ts`).
 #[tauri::command]
@@ -293,6 +302,7 @@ fn app_state(
     data_dir: &Path,
     registrar: Arc<dyn hotkeys::HotkeyRegistrar>,
     platform: Platform,
+    autostart: Arc<dyn autostart::Autostart>,
 ) -> AppState {
     let transport: Arc<dyn HttpTransport> = Arc::new(production_transport());
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
@@ -348,7 +358,8 @@ fn app_state(
         Arc::from(hotkeys::system_layout()),
     )
     .with_ai(ai.clone())
-    .with_desktop(platform, accessibility_probe());
+    .with_desktop(platform, accessibility_probe())
+    .with_autostart(autostart);
     let publik = Arc::new(PublikService::new(
         transport.clone(),
         options,
@@ -412,9 +423,67 @@ fn on_tray_item(app: &AppHandle, id: &str) {
                 tracing::warn!(error = e.kind().unwrap_or("unknown"), "pause failed");
             }
         }
+        tray::UPDATE_ID => open_release_page(app),
         tray::QUIT_ID => app.exit(0),
         _ => {}
     }
+}
+
+/// The tray's "Redpen 0.5.0 is available": the release page, handed to the system browser.
+/// Nothing is downloaded. The address is the one the update check accepted (`https` on
+/// `github.com`).
+fn open_release_page(app: &AppHandle) {
+    let url = app
+        .state::<UpdateState>()
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .map(|update| update.url.clone());
+    if let Some(url) = url
+        && commands::publik::browser::open(&url).is_err()
+    {
+        tracing::warn!("the system browser could not be started");
+    }
+}
+
+/// Keeps what the update check found and shows it in the tray.
+fn show_update(app: &AppHandle, update: updates::UpdateInfo) {
+    let label = updates::tray_label(&update.version);
+    *app.state::<UpdateState>()
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = Some(update);
+    if let Some(tray) = app.try_state::<TrayState>() {
+        tray.0.show_update(app, label);
+    }
+    tracing::info!("update_available");
+}
+
+/// The update check, at start and every 24 hours while "Check for updates" is on. A
+/// development build sends nothing.
+fn spawn_update_check(app: &AppHandle) {
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let transport = production_transport();
+        let enabled = {
+            let handle = handle.clone();
+            move || handle.state::<AppState>().settings.get().ui.update_check
+        };
+        let found = {
+            let handle = handle.clone();
+            move |update| show_update(&handle, update)
+        };
+        updates::keep_checking(
+            &transport,
+            &TokioSleeper,
+            &updates::current_version(),
+            cfg!(debug_assertions),
+            enabled,
+            found,
+        )
+        .await;
+    });
 }
 
 /// Builds and runs the app. The process ends when Quit is chosen or, in [`Mode::Smoke`], when
@@ -430,7 +499,15 @@ pub fn run(mode: Mode) {
         .build();
     let app = tauri::Builder::default()
         .plugin(shortcuts)
+        // Start at sign-in is switched from Rust only (`autostart.rs`); the windows get no
+        // permission for it.
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .app_name("Redpen")
+                .build(),
+        )
         .manage(Smoke(smoke))
+        .manage(UpdateState::default())
         .invoke_handler(tauri::generate_handler![
             ui_ready,
             commands::publik::consent_info,
@@ -476,6 +553,7 @@ pub fn run(mode: Mode) {
             commands::plagiarism::copy_citation,
             commands::plagiarism::copy_link,
             commands::plagiarism::open_result,
+            commands::about::about_info,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -483,7 +561,14 @@ pub fn run(mode: Mode) {
             let platform = current_platform();
             let registrar = check_registrar(&handle, platform);
             // Managed before any window opens, so the first command a window sends finds it.
-            app.manage(app_state(&config_dir, &data_dir, registrar, platform));
+            let autostart = Arc::new(autostart::PluginAutostart::new(handle.clone()));
+            app.manage(app_state(
+                &config_dir,
+                &data_dir,
+                registrar,
+                platform,
+                autostart,
+            ));
             let state = app.state::<AppState>();
             let settings = state.settings.get();
 
@@ -528,6 +613,13 @@ pub fn run(mode: Mode) {
             }
             if smoke {
                 arm_smoke_timeout();
+            } else {
+                // A smoke run sends nothing and changes nothing on the computer; neither does
+                // a development build, whose program is not the installed one.
+                if !cfg!(debug_assertions) {
+                    state.settings.sync_autostart();
+                }
+                spawn_update_check(&handle);
             }
             Ok(())
         })

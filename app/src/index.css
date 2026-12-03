@@ -424,3 +424,19 @@ fieldset.plain {
   display: inline-flex;
   gap: 0.25rem;
 }
+
+/* Settings → About: the third-party list (module 10). */
+.third-party h3 {
+  margin: 0.75rem 0 0.25rem;
+  font-size: 1em;
+}
+
+.third-party ul {
+  margin: 0.25rem 0;
+  padding-left: 1.1rem;
+}
+
+.third-party li {
+  margin-bottom: 0.25rem;
+  overflow-wrap: anywhere;
+}

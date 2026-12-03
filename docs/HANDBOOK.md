@@ -5,10 +5,12 @@ every example in it has been run.
 
 ## Version 0.1.0
 
-Building from source (see `README.md`) gives:
+Installing Redpen ("Installing, starting with the computer and updates", below) or building it
+from source (see `README.md`) gives:
 
 - a tray icon whose menu holds **Open Settings**; once publik API is set up on this computer, a
-  greyed-out line with the balance (below); **Pause Redpen**; and **Quit**;
+  greyed-out line with the balance (below); **Pause Redpen**; and **Quit**; and, when a newer
+  version is out, a first line such as **Redpen 0.5.0 is available**;
 - the check shortcut, Ctrl+Alt+R: select text in any app, press it, and the popup opens next to
   the text with Harper's findings, the six rewrite actions and **Plagiarism check** (below). This works on Windows and
   on Linux with X11; on Linux with Wayland you copy the text first and paste the result yourself
@@ -26,13 +28,47 @@ Building from source (see `README.md`) gives:
   `{"name":"redpen","version":"0.1.0"}`, and refuses an unknown argument with
   `error: unknown argument <arg>. Run redpen --help.`
 
+## Installing, starting with the computer and updates
+
+**Windows 10 (1809 or later) and 11.** Download `Redpen_<version>_x64-setup.exe` from the
+release page and run it. The installer is not signed yet, so SmartScreen shows "Windows protected
+your PC": click **More info**, then **Run anyway**. It installs for your user only and asks for
+no administrator password. On a Windows 10 computer without the WebView2 runtime it downloads
+that from Microsoft first. To remove Redpen, use Settings → Apps → Installed apps.
+
+**Linux.** Download `Redpen_<version>_amd64.AppImage`, make it executable
+(`chmod +x Redpen_<version>_amd64.AppImage`) and run it; or install the `.deb` with
+`sudo apt install ./Redpen_<version>_amd64.deb` and remove it with `sudo apt remove redpen`.
+
+Some antivirus tools flag unsigned apps that send keystrokes. Redpen types the text you accept
+into the app you were in, so a warning there is expected until the installers are signed.
+
+**Start Redpen when I sign in** (Settings → General) is off until you turn it on. Redpen then
+adds one entry for your user, in the registry on Windows and in your autostart folder on Linux,
+and turning it off removes the entry. When the system refuses, the box stays as it was and
+Settings says "Redpen could not change whether it starts when you sign in. Try again." With the
+AppImage, the entry points at the file where it is: move the file, and turn the setting off and
+on again.
+
+**Check for updates** (Settings → General) is on until you turn it off. When Redpen starts, and
+once a day after that, it asks GitHub which version is the newest. The request says which
+version of Redpen is asking and nothing else: nothing about you, your computer or your writing.
+When there is a newer version, the tray menu gains a first line, **Redpen 0.5.0 is available**;
+click it and the release page opens in your browser. Nothing is downloaded and nothing is
+installed for you: download the new installer and run it over the old one, and your settings
+stay. When the question fails, for example without a connection, nothing is shown and Redpen
+asks again the next day. Turned off, the setting takes effect at the next daily check, and
+Redpen asks nothing from then on.
+
 ## The first start
 
 The first time Redpen starts, a small window says: "Redpen checks your writing on this computer.
 Nothing you type leaves it until you ask for a rewrite, or for a check that needs the internet.
 Password fields and apps you block are never read." It shows the check shortcut and a **Close**
 button, and it never appears again. It asks for no choice: nothing about AI is asked until you
-press a rewrite button, and Redpen sends nothing when it starts.
+press a rewrite button, and nothing of yours is sent when Redpen starts. An installed Redpen
+asks one thing on its own, which version is the newest (above), and Settings → General turns
+that off.
 
 ## Checking a selection
 
@@ -163,8 +199,14 @@ Settings → Privacy:
   and exactly the text sent, kept for seven days, with **Clear the log**. A plagiarism check
   adds one line per search, with the phrase that was searched.
 
-Settings → About shows the version and the licence (MIT OR Apache-2.0); `THIRD_PARTY.md`, in the
-source, lists every library Redpen uses and its licence.
+The update check ("Installing, starting with the computer and updates", above) is the one
+request Redpen makes without a button: one question a day about the newest version, which you
+can turn off in Settings → General.
+
+Settings → About shows the version, the licence (MIT OR Apache-2.0) and, under **Third-party
+licences**, everything Redpen is built with: each library, tool and model with its licence and
+what it is used for, grouped as in `THIRD_PARTY.md` in the source. The list is put into the app
+when it is built, so it is the list of the version you run.
 
 ## Checking a text on this computer
 
@@ -825,8 +867,3 @@ PUBLIK_API_KEY=... redpen plagiarism --provider publik-env essay.txt
 `--style apa7`, `mla9` or `chicago18` adds a `citation` to each source (`--accessed 2026-10-26`
 sets the access date; today otherwise). A text that is too short or too long prints
 `{"error":{"kind":"TooFew","message":"…"}}` and exits with code 1.
-
-## Coming next
-
-In the order of `docs/ROADMAP.md`: installers (with starting with the computer and the update
-check).

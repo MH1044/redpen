@@ -1,0 +1,16 @@
+{
+  "url": "https://api.github.com/repos/example/redpen/releases/1",
+  "html_url": "https://github.com/example/redpen/releases/tag/v0.5.0",
+  "id": 1,
+  "tag_name": "v0.5.0",
+  "name": "Redpen 0.5.0",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+    {
+      "name": "Redpen_0.5.0_x64-setup.exe",
+      "browser_download_url": "https://github.com/example/redpen/releases/download/v0.5.0/Redpen_0.5.0_x64-setup.exe"
+    }
+  ],
+  "body": "Notes of an invented release."
+}

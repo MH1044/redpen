@@ -10,6 +10,13 @@ publish = false
 # `cargo run -p redpen-app` starts the tray app; the maintainer's proof is `--bin publik-proof`.
 default-run = "redpen-app"
 
+# The installers hold one program, `redpen-app`. The bundler packs every program this package
+# builds, so the maintainer's proof needs a feature that is on by default and that the bundle
+# build turns off (`--no-default-features`, docs/modules/10-packaging-and-release.md).
+[features]
+default = ["maintainer-tools"]
+maintainer-tools = []
+
 [lib]
 name = "redpen_app"
 path = "src/lib.rs"
@@ -21,9 +28,12 @@ path = "src/main.rs"
 # Maintainer only: one real publik API call (scripts/publik-proof.sh, docs/modules/03-publik.md).
 [[bin]]
 name = "publik-proof"
-path = "src/bin/publik-proof.rs"
+path = "tools/publik-proof.rs"
+required-features = ["maintainer-tools"]
 
 [build-dependencies]
+# The build script's third-party list is written as Rust source (module 10).
+serde = { workspace = true }
 tauri-build = { workspace = true }
 
 [dependencies]
@@ -32,11 +42,15 @@ redpen-core = { workspace = true }
 # Capture on Windows: reading the selection and typing the result back (module 05).
 redpen-os = { workspace = true }
 secrecy = { workspace = true }
+# The update check compares versions (module 10).
+semver = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tauri = { workspace = true }
 # The check shortcut (module 06).
 tauri-plugin-global-shortcut = { workspace = true }
+# Start with the system, opt-in (module 10).
+tauri-plugin-autostart = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 # A fresh version 4 install id for `POST /installs` (module 03).

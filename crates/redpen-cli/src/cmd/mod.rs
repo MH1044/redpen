@@ -2,7 +2,8 @@
 //! option parsing, reading the input file, and the exit codes.
 //!
 //! Exit codes: 0 success; 1 a gate that measured a failure (`check-speed`, `eval-rewrite`,
-//! `eval-plagiarism`) or a selection `plagiarism` cannot check (`TooFew`, `TooMany`); 2 a
+//! `eval-plagiarism`), a selection `plagiarism` cannot check (`TooFew`, `TooMany`) or a
+//! release `release-check` refuses; 2 a
 //! usage error, a file that cannot be read as UTF-8 text, or a text the checker refused
 //! (`TooLong`); 3 a provider call that failed (`chat`: an `AiError`, an unrecorded request
 //! included; `plagiarism`: a request its recording does not hold) or a rewrite that gave no
@@ -19,6 +20,7 @@ pub mod fix_all;
 pub mod plagiarism;
 pub mod prompt;
 pub mod redact;
+pub mod release_check;
 pub mod rewrite;
 
 use std::io::Write;

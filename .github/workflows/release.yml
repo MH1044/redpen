@@ -1,6 +1,16 @@
-# Release (RELEASING.md): runs on a version tag and refuses to go further without the release
-# notes in docs/releases/<version>.md. The packaging module adds the verify, build, draft, upload
-# and publish jobs after this gate.
+# Release (RELEASING.md, docs/modules/10-packaging-and-release.md): runs on a version tag.
+#
+#   check    the release check: the notes docs/releases/<version>.md, the version in Cargo.toml,
+#            tauri.conf.json and package.json, and the publik API app token. A refusal stops
+#            everything before anything is built.
+#   verify   the full check on both runners, as CI runs it.
+#   bundle   the installers: Windows (NSIS, per user), Linux (AppImage and .deb).
+#   publish  a draft release with the notes, the installers uploaded to it, then published.
+#            It needs every job before it, so nothing that failed on any runner is published.
+#
+# Only `publish` may write to the repository; every other job reads. Run by hand with a version,
+# the workflow checks, verifies and builds the installers (kept as artifacts of the run) and
+# publishes nothing.
 
 name: Release
 
@@ -10,31 +20,175 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to check, for example 0.1.0'
+        description: 'Version to check and build, for example 0.1.0 (nothing is published)'
         required: true
         type: string
 
 permissions:
   contents: read
 
+env:
+  RELEASE_VERSION: ${{ inputs.version || github.ref_name }}
+
 jobs:
-  notes:
-    name: release notes gate
+  check:
+    name: release check
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v5
 
-      - name: Refuse a release without docs/releases/<version>.md
-        env:
-          VERSION: ${{ inputs.version || github.ref_name }}
+      - name: Rust toolchain from rust-toolchain.toml
         run: |
-          version="${VERSION#v}"
-          notes="docs/releases/$version.md"
-          if [ ! -f "$notes" ]; then
-            echo "$notes is missing; write the release notes first." >&2
-            exit 1
-          fi
-          echo "release notes found: $notes"
+          rustup toolchain install
+          rustup show active-toolchain
 
-      - name: Build and publish
-        run: echo "The installers, the draft release and the upload are added by the packaging module (docs/modules/10-packaging-and-release.md)."
+      - uses: Swatinem/rust-cache@v2
+
+      # Refuses with one line a problem: "docs/releases/0.5.0.md is missing.", "Version
+      # mismatch: tag 0.5.0, tauri.conf.json 0.4.2.", "Publik app token missing; see
+      # docs/PUBLIK-INTEGRATION.md §2."
+      - name: release check
+        run: sh scripts/release-check.sh "$RELEASE_VERSION"
+
+      - name: version without the leading v
+        id: version
+        run: echo "version=${RELEASE_VERSION#v}" >> "$GITHUB_OUTPUT"
+
+  verify:
+    name: verify (${{ matrix.os }})
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Linux prerequisites for Tauri
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev \
+            libssl-dev libayatana-appindicator3-dev librsvg2-dev xvfb dbus
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Rust toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: cargo-deny
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@0.20.2
+
+      - name: verify
+        shell: bash
+        run: sh scripts/verify.sh
+
+  # The installers. The front end is built first (the app embeds it at compile time). The
+  # bundle build turns the app crate's default features off, so the maintainer's proof tool is
+  # neither built nor packed: the installers hold one program, redpen-app.
+  bundle:
+    name: bundle (${{ matrix.os }})
+    needs: [check, verify]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            bundles: nsis
+          - os: ubuntu-latest
+            bundles: appimage,deb
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Linux prerequisites for Tauri
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev \
+            libssl-dev libayatana-appindicator3-dev librsvg2-dev xdg-utils
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Rust toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: front end
+        shell: bash
+        run: |
+          npm ci --prefix app
+          npm --prefix app run build
+
+      - name: installers
+        shell: bash
+        run: npm --prefix app run tauri -- build --bundles ${{ matrix.bundles }} --features tauri/custom-protocol -- --no-default-features
+
+      - name: collect the installers
+        shell: bash
+        run: |
+          mkdir -p installers
+          find target/release/bundle -type f \
+            \( -name '*-setup.exe' -o -name '*.AppImage' -o -name '*.deb' \) \
+            -exec cp {} installers/ \;
+          ls -l installers
+          test -n "$(ls -A installers)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.os }}
+          path: installers/
+          if-no-files-found: error
+          retention-days: 7
+
+  # Draft, upload, publish: only for a pushed tag, and only when every job above is green.
+  publish:
+    name: publish
+    if: github.event_name == 'push'
+    needs: [check, verify, bundle]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: installers-*
+          path: installers
+          merge-multiple: true
+
+      - name: draft the release with the notes
+        run: |
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+            --title "Redpen $VERSION" \
+            --notes-file "docs/releases/$VERSION.md"
+
+      - name: upload the installers
+        run: gh release upload "$GITHUB_REF_NAME" installers/*
+
+      - name: publish
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false

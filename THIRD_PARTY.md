@@ -11,6 +11,8 @@ adds them.
 | tauri | Apache-2.0 OR MIT | The desktop shell: tray, windows, commands |
 | tauri-build | Apache-2.0 OR MIT | Build-time setup of the Tauri crate |
 | tauri-plugin-global-shortcut | Apache-2.0 OR MIT | The check shortcut, registered with the operating system from Rust only (module 06); it brings `tauri-plugin` (Apache-2.0 OR MIT), `global-hotkey` (Apache-2.0 OR MIT), `keyboard-types` (MIT OR Apache-2.0) and, on Linux, `x11rb` and `x11rb-protocol` (MIT OR Apache-2.0), `xkeysym` (MIT OR Apache-2.0 OR Zlib) and `gethostname` (Apache-2.0), which `x11rb` uses to find the X server's authorisation entry; Redpen never reads or sends the computer's name |
+| tauri-plugin-autostart | Apache-2.0 OR MIT | Start with the system, opt-in and switched from Rust only (module 10): a per-user registry entry on Windows, a desktop entry in the autostart folder on Linux; it brings `auto-launch` (MIT) with `windows-registry` (MIT OR Apache-2.0) and `os_info` (MIT), and nothing of it reaches the network |
+| semver | MIT OR Apache-2.0 | Comparing this build's version with the newest release's tag in the update check (module 10); already in the build through Tauri |
 | async-trait | MIT OR Apache-2.0 | The async `HttpTransport` and `Sleeper` traits |
 | harper-core | Apache-2.0 | Grammar, spelling and style checking on this computer, pinned at `=3.0.0` (module 01); it brings Harper's `harper-brill`, `harper-pos-utils` and `harper-thesaurus` (Apache-2.0) |
 | unicode-segmentation | MIT OR Apache-2.0 | UAX #29 words: the 1,000-word text of the `check-speed` gate; a rewrite's word count, its `max_tokens`, the minimal-edit guard and the word diff (module 04) |
@@ -48,6 +50,7 @@ adds them.
 |---|---|---|
 | react, react-dom | MIT | The interface |
 | @tauri-apps/api | Apache-2.0 OR MIT | Calling commands from the web view |
+| @tauri-apps/cli | Apache-2.0 OR MIT | Building the installers in continuous integration (module 10): a development package, run as `npm --prefix app run tauri -- build`, not part of the app |
 | vite, @vitejs/plugin-react | MIT | Building the front end |
 | typescript | Apache-2.0 | Type checking |
 | vitest, jsdom | MIT | Interface unit tests |
@@ -64,6 +67,9 @@ adds them.
 | actions/checkout, actions/setup-node | MIT | Continuous integration |
 | Swatinem/rust-cache | MIT | Caching Cargo builds in continuous integration |
 | taiki-e/install-action | Apache-2.0 OR MIT | Installing cargo-deny in continuous integration |
+| actions/upload-artifact, actions/download-artifact | MIT | Carrying the installers from the jobs that build them to the job that publishes the release (module 10) |
+| GitHub CLI (`gh`) | MIT | Drafting the release, uploading the installers and publishing it, in the Release workflow (module 10) |
+| linuxdeploy and its AppImage plugin | MIT | Putting the AppImage together; the Tauri bundler downloads them in continuous integration (module 10) |
 
 ## Models
 
@@ -88,4 +94,7 @@ them; the plagiarism corpus (module 09) quotes public-domain works, each with it
 
 | Item | Licence | Note |
 |---|---|---|
-| `app/src-tauri/icons/*` | Project's own (MIT OR Apache-2.0) | Placeholder images written by `scripts/make-icons.mjs` until the packaging module designs the real icons |
+| `app/src-tauri/icons/*` | Project's own (MIT OR Apache-2.0) | Placeholder images written by `scripts/make-icons.mjs` until designed icons replace them |
+| NSIS (Nullsoft Scriptable Install System) | zlib/libpng | The Windows installer and uninstaller are NSIS programs: the Tauri bundler downloads NSIS in continuous integration and builds them with it (module 10) |
+| The AppImage runtime | MIT | The small program at the start of the Linux AppImage that unpacks and starts Redpen; added by the AppImage tools when the bundle is built (module 10) |
+| Microsoft Edge WebView2 Runtime | Microsoft's own terms | Not part of the installer: on a Windows 10 computer without it, the installer downloads Microsoft's bootstrapper, which installs it (module 10) |

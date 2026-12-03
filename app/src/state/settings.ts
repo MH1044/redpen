@@ -12,6 +12,7 @@ import type {
   SearchChoice,
   SettingsTab,
   Style,
+  ThirdParty,
 } from '../ipc'
 
 /** The default check shortcut (docs/ARCHITECTURE.md §4). */
@@ -296,4 +297,35 @@ export function webSearchLine(
     return 'Plagiarism checks search with publik API: one cent a search, at most $0.08 a check.'
   }
   return 'Not set up yet: the first press of Plagiarism check asks how to search.'
+}
+
+/** One heading of the About screen's third-party list, with its rows. */
+export interface AboutSection {
+  title: string
+  rows: ThirdParty[]
+}
+
+/**
+ * The About screen's third-party list (module 10): the rows of `THIRD_PARTY.md` under their
+ * headings, in the file's order. The file marks code with backticks; the screen shows the words
+ * without them.
+ */
+export function aboutSections(rows: readonly ThirdParty[]): AboutSection[] {
+  const plain = (text: string) => text.replaceAll('`', '')
+  const sections: AboutSection[] = []
+  for (const row of rows) {
+    const title = plain(row.section)
+    let section = sections.find((s) => s.title === title)
+    if (!section) {
+      section = { title, rows: [] }
+      sections.push(section)
+    }
+    section.rows.push({
+      name: plain(row.name),
+      licence: plain(row.licence),
+      used_for: plain(row.used_for),
+      section: title,
+    })
+  }
+  return sections
 }

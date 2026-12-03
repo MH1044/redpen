@@ -18,8 +18,10 @@
 //! [`words`]. [`plagiarism`] is the plagiarism check's work on this computer (module 09):
 //! sentences, the one short phrase searched for each, the eight chosen, snippet matching, the
 //! report and citations; the searches go through [`provider::SearchProvider`] and the check
-//! itself is [`flow::plagiarism`].
+//! itself is [`flow::plagiarism`]. [`about`] reads the rows of `THIRD_PARTY.md` for the About
+//! screen (module 10).
 
+pub mod about;
 pub mod check;
 pub mod clock;
 pub mod diff;

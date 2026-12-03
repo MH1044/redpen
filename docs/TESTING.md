@@ -163,7 +163,9 @@ fake process name.
 |---|---|---|---|
 | `verify` | `windows-latest`, `ubuntu-latest` | 00 | `scripts/verify`, then the launch smoke (`redpen-app --smoke`; Ubuntu under `xvfb-run`); Ubuntu installs Tauri's Linux prerequisites and, from module 07, runs the X11 clipboard tests under `xvfb-run` |
 | `windows-integration` | `windows-latest` | 05 | capture and clipboard tests with `redpen-testwin`; launch smoke; the popup latency check (module 06) |
-| `release` | `windows-latest`, `ubuntu-latest` | 10 | on a tag: verify, build installers, draft the release with `docs/releases/<version>.md`, publish when green |
+| `installer-windows` | `windows-latest` | 10 | on a push to `main`: build the NSIS installer, install it silently into a temporary folder, `redpen-app.exe --smoke`, uninstall silently, the folder is gone |
+| `installer-linux` | `ubuntu-latest` | 10 | on a push to `main`: build the AppImage and the `.deb`, start the AppImage with `--smoke` under `dbus-run-session` and `xvfb-run` |
+| `release.yml`: `check`, `verify`, `bundle`, `publish` | `windows-latest`, `ubuntu-latest` | 10 | on a tag: the release check (`scripts/release-check`), verify, build installers, draft the release with `docs/releases/<version>.md`, publish when green |
 
 If synthetic input does not reach windows on the hosted runner, module 05 records it, keeps the
 test runnable locally with `REDPEN_DESKTOP_TESTS=1`, and moves those checks to the manual list.

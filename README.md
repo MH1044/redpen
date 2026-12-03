@@ -30,7 +30,10 @@ check (`redpen check`, `redpen fix-all`), rewrite (`redpen rewrite`) and plagiar
 local model. On Linux with Wayland the
 desktop does not let an app read another app's selection or type into it, so there you copy the
 text first (Ctrl+C), press the shortcut, and paste the result yourself (Ctrl+V); Redpen says so
-where it applies. `docs/ROADMAP.md` lists what comes next, in order;
+where it applies. Installers for Windows (per user, no administrator) and Linux (AppImage and
+`.deb`) are built for each release; Redpen can start when you sign in if you turn that on, and
+tells you in the tray menu when a newer version is out, without downloading anything.
+`docs/ROADMAP.md` lists the modules, in order;
 `docs/PRODUCT.md` describes the finished app; `docs/HANDBOOK.md` shows what works today.
 
 ## What it replaces
@@ -44,6 +47,33 @@ rewrite costs about $0.002 on publik API and a plagiarism check at most $0.08
 (`docs/PUBLIK-INTEGRATION.md` §8).
 
 There is no macOS build: GSpot already covers macOS (`docs/PRODUCT.md` §2).
+
+## Install
+
+Installers are attached to each release on the repository's Releases page. Until the first
+release is published there, build from source (below).
+
+- **Windows 10 (1809 or later) and 11, x64**: download `Redpen_<version>_x64-setup.exe` and run
+  it. It installs for your user only and asks for no administrator password. On a Windows 10
+  computer without the WebView2 runtime, the installer downloads it from Microsoft.
+- **Linux, x64**: download `Redpen_<version>_amd64.AppImage`, make it executable
+  (`chmod +x Redpen_<version>_amd64.AppImage`) and run it; or install
+  `Redpen_<version>_amd64.deb` with `sudo apt install ./Redpen_<version>_amd64.deb`.
+
+The installers are not signed yet. On Windows, SmartScreen shows "Windows protected your PC":
+click **More info**, then **Run anyway**. Some antivirus tools flag unsigned apps that send
+keystrokes; Redpen types your accepted text into the app you were in, so a warning there is
+expected (`RELEASING.md`).
+
+Redpen starts in the tray. It starts when you sign in only if you turn on Settings → General →
+**Start Redpen when I sign in**. Once a day it asks GitHub which version is the newest, with a
+request that says only which version of Redpen is asking (`SECURITY.md`); a newer version adds
+"Redpen 0.5.0 is available" to the tray menu, which opens the release page in your browser.
+Nothing is downloaded or installed for you, and Settings → General → **Check for updates**
+turns the question off. To update, install the new version over the old one; your settings stay.
+
+To remove Redpen on Windows, use Settings → Apps → Installed apps; on Linux, delete the AppImage
+or run `sudo apt remove redpen`.
 
 ## Build from source
 
@@ -177,6 +207,19 @@ tiers and asks before sending anything. `sh scripts/gates.sh eval-plagiarism` (a
 a plagiarism check on each essay of the module 09 corpus and measures how many quoted sentences
 are found and how many original ones are flagged; it asks the same way.
 
+Whether the repository can be released as a version (`RELEASING.md`):
+
+```sh
+sh scripts/release-check.sh 0.1.0
+```
+
+PowerShell: `powershell -File scripts/release-check.ps1 0.1.0`. It prints `Release check passed
+for 0.1.0.`, or one line for each thing in the way: missing release notes
+(`docs/releases/0.1.0.md is missing.`), a version that differs in `Cargo.toml`,
+`tauri.conf.json` or `package.json`, or a missing publik API app token. The installers
+themselves are built by the workflows in `.github/workflows/`, which download the tools they
+need; they are not built on a developer's computer.
+
 ## Repository
 
 | Path | What |
@@ -186,9 +229,10 @@ are found and how many original ones are flagged; it asks the same way.
 | `crates/redpen-cli` | The `redpen` command-line tool the golden tests drive, and the hygiene and recordings checks |
 | `app/` | The React and TypeScript interface; `app/src-tauri/` is the Tauri shell (tray, windows, commands) and the publik API module |
 | `prompts/` | The rewrite prompts and their answer schemas, versioned files embedded at compile time; a change is a new version |
-| `scripts/` | `verify.sh` and `verify.ps1`, `gates.sh` and `gates.ps1` (quality gates), `publik-proof.sh` and `publik-proof.ps1` (one real publik API call, maintainer only), the icon generator |
+| `scripts/` | `verify.sh` and `verify.ps1`, `gates.sh` and `gates.ps1` (quality gates), `publik-proof.sh` and `publik-proof.ps1` (one real publik API call, maintainer only), `release-check.sh` and `release-check.ps1` (whether a version can be released), the icon generator |
 | `tests/cases/` | Golden cases run through the `redpen` binary, with their recorded answers |
-| `docs/` | Product, architecture, Publik integration and contract, testing, roadmap, one spec per module, decision records, the handbook |
+| `docs/` | Product, architecture, Publik integration and contract, testing, roadmap, one spec per module, decision records, the handbook, and the notes of each release in `docs/releases/` |
+| `.github/workflows/` | `ci.yml` (the full check on Windows and Linux, the desktop tests, the installer smoke) and `release.yml` (a tag builds, drafts and publishes a release) |
 
 ## Documentation
 

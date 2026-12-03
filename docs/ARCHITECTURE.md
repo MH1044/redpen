@@ -340,8 +340,10 @@ output for the session's text, the fake key and the process name.
    `POST {publik}/search`, or `GET https://api.search.brave.com/res/v1/web/search` with the user's
    own Brave Search API key; at most 8 per check. Opening a result hands its URL to the system
    browser.
-5. Update check (module 10): one `GET` of the public releases feed, off in development builds and
-   switchable off.
+5. Update check (module 10): one `GET` of the public releases feed on `api.github.com` at start
+   and every 24 hours, with a `User-Agent` and an `Accept` header and nothing else; off in
+   development builds and switchable off. The tray item it adds hands the release page on
+   `github.com` to the system browser.
 
 Opening a claim or top-up link hands the URL to the system browser; the app itself sends nothing.
 

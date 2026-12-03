@@ -1,7 +1,9 @@
 # CI (docs/TESTING.md §6): the full check on Windows and Linux for every push to main and every
 # pull request, then the X11 clipboard tests on Linux (module 07) and the launch smoke; and the
 # capture tests and the popup's latency on a real Windows desktop (windows-integration, modules
-# 05 and 06). The release jobs arrive with module 10.
+# 05 and 06). On a push to main the installers are built, installed and started as well
+# (installer-windows and installer-linux, docs/modules/10-packaging-and-release.md); releases are
+# cut by release.yml.
 
 name: CI
 
@@ -144,3 +146,135 @@ jobs:
           $env:REDPEN_TESTWIN = Join-Path $PWD 'target/debug/redpen-testwin.exe'
           cargo test --release -p redpen-app --test 06_hotkeys t17 -- --test-threads=1 --nocapture
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  # The Windows installer (docs/modules/10-packaging-and-release.md, acceptance test 8): build
+  # the NSIS installer, install it silently for the current user into a temporary folder, start
+  # the installed redpen-app.exe with --smoke (exit 0), uninstall silently, and check the folder
+  # is gone. On pushes to main and by hand; a pull request does not build installers. The bundle
+  # build turns the app crate's default features off, so the installer holds one program; the
+  # feature it names is the one the bundler turns on for every build anyway, written out so the
+  # bundler works from an explicit list and leaves the maintainer's tool out of the installer.
+  installer-windows:
+    name: installer-windows
+    if: github.event_name != 'pull_request'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Rust toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: front end
+        shell: pwsh
+        run: |
+          npm ci --prefix app
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm --prefix app run build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: NSIS installer
+        shell: pwsh
+        run: |
+          npm --prefix app run tauri -- build --bundles nsis --features tauri/custom-protocol -- --no-default-features
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # A release build has no console, so each program is started with Start-Process and its
+      # exit code read from the process. /D= comes last and takes the folder without quotes.
+      - name: install, smoke, uninstall
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem target/release/bundle/nsis -Filter '*-setup.exe' | Select-Object -First 1
+          if (-not $setup) { Write-Host 'no NSIS installer was built'; exit 1 }
+          $dir = Join-Path $env:RUNNER_TEMP 'redpen-install'
+          if (Test-Path $dir) { Write-Host "$dir exists already"; exit 1 }
+
+          $install = Start-Process -FilePath $setup.FullName -ArgumentList '/S', "/D=$dir" -Wait -PassThru
+          if ($install.ExitCode -ne 0) { Write-Host "silent install failed with exit code $($install.ExitCode)"; exit 1 }
+          $app = Join-Path $dir 'redpen-app.exe'
+          if (-not (Test-Path $app)) { Write-Host 'redpen-app.exe was not installed'; Get-ChildItem $dir; exit 1 }
+          if (Test-Path (Join-Path $dir 'publik-proof.exe')) { Write-Host 'the installer holds a second program'; exit 1 }
+
+          $smoke = Start-Process -FilePath $app -ArgumentList '--smoke' -PassThru
+          # Without -Wait the exit code is readable only when the handle was taken while the
+          # program was running.
+          $null = $smoke.Handle
+          if (-not $smoke.WaitForExit(90000)) { $smoke.Kill(); Write-Host 'the installed app did not finish its launch smoke'; exit 1 }
+          if ($smoke.ExitCode -ne 0) { Write-Host "launch smoke failed with exit code $($smoke.ExitCode)"; exit 1 }
+
+          $uninstaller = Join-Path $dir 'uninstall.exe'
+          if (-not (Test-Path $uninstaller)) { Write-Host 'no uninstaller was installed'; exit 1 }
+          $uninstall = Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0) { Write-Host "silent uninstall failed with exit code $($uninstall.ExitCode)"; exit 1 }
+          # The uninstaller finishes from a copy of itself, so the folder goes a moment later.
+          for ($i = 0; $i -lt 60 -and (Test-Path $dir); $i++) { Start-Sleep -Seconds 1 }
+          if (Test-Path $dir) { Write-Host 'the uninstall left the folder behind'; Get-ChildItem $dir -Recurse; exit 1 }
+
+  # The Linux installers (acceptance test 9): build the AppImage and the .deb, then start the
+  # AppImage with --smoke under a session bus and a virtual display (exit 0). The runners have
+  # no FUSE, so the AppImage unpacks itself (APPIMAGE_EXTRACT_AND_RUN). The .deb is read, not
+  # installed: it must hold the one program.
+  installer-linux:
+    name: installer-linux
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Linux prerequisites for Tauri
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev \
+            libssl-dev libayatana-appindicator3-dev librsvg2-dev xdg-utils xvfb dbus
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Rust toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: front end
+        run: |
+          npm ci --prefix app
+          npm --prefix app run build
+
+      - name: AppImage and deb
+        run: npm --prefix app run tauri -- build --bundles appimage,deb --features tauri/custom-protocol -- --no-default-features
+
+      - name: the deb holds the one program
+        run: |
+          deb="$(find target/release/bundle/deb -maxdepth 1 -name '*.deb' | head -n 1)"
+          test -n "$deb"
+          dpkg-deb --contents "$deb" > deb-contents.txt
+          grep -q 'usr/bin/redpen-app$' deb-contents.txt
+          if grep -q 'publik-proof' deb-contents.txt; then
+            echo 'the .deb holds a second program'
+            exit 1
+          fi
+
+      - name: AppImage launch smoke
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+          WEBKIT_DISABLE_DMABUF_RENDERER: '1'
+          WEBKIT_DISABLE_COMPOSITING_MODE: '1'
+        run: |
+          appimage="$(find target/release/bundle/appimage -maxdepth 1 -name '*.AppImage' | head -n 1)"
+          test -n "$appimage"
+          chmod +x "$appimage"
+          timeout 120 dbus-run-session -- xvfb-run -a "$appimage" --smoke

@@ -75,6 +75,10 @@ tauri = { version = "2", features = ["tray-icon"] }
 tauri-build = { version = "2", features = [] }
 # The check shortcut, registered with the operating system from Rust only (module 06).
 tauri-plugin-global-shortcut = "2.4"
+# Start with the system, opt-in and switched from Rust only (module 10).
+tauri-plugin-autostart = "2.7"
+# The running version compared with the newest release's tag (module 10).
+semver = "1"
 # test-only
 ignore = "0.4"
 libtest-mimic = "0.8"

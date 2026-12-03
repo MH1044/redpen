@@ -7,6 +7,7 @@ import {
   NO_PROVIDER,
   STYLES,
   TABS,
+  aboutSections,
   accountButton,
   addToBlocklist,
   blocklistEntry,
@@ -292,5 +293,45 @@ describe('the AI provider choice', () => {
     expect(
       providersReduce({ chosen: 'publik', pane: 'publik' }, { type: 'disconnected' }).state,
     ).toEqual({ chosen: 'publik', pane: 'consent' })
+  })
+})
+
+describe('the About list', () => {
+  it('groups the rows under their headings, in the order of the file', () => {
+    const rows = [
+      {
+        name: 'tauri',
+        licence: 'Apache-2.0 OR MIT',
+        used_for: 'The shell',
+        section: 'Rust crates',
+      },
+      { name: 'react, react-dom', licence: 'MIT', used_for: 'The interface', section: 'npm' },
+      { name: 'regex', licence: 'MIT OR Apache-2.0', used_for: 'Patterns', section: 'Rust crates' },
+    ]
+    const sections = aboutSections(rows)
+    expect(sections.map((s) => s.title)).toEqual(['Rust crates', 'npm'])
+    expect(sections[0]?.rows.map((r) => r.name)).toEqual(['tauri', 'regex'])
+    expect(sections[1]?.rows).toEqual([rows[1]])
+  })
+
+  it('shows code words without their backticks', () => {
+    const [section] = aboutSections([
+      {
+        name: '`app/src-tauri/icons/*`',
+        licence: '',
+        used_for: 'Written by `scripts/make-icons.mjs`',
+        section: 'Other',
+      },
+    ])
+    expect(section?.rows[0]).toEqual({
+      name: 'app/src-tauri/icons/*',
+      licence: '',
+      used_for: 'Written by scripts/make-icons.mjs',
+      section: 'Other',
+    })
+  })
+
+  it('is empty until the list has arrived', () => {
+    expect(aboutSections([])).toEqual([])
   })
 })

@@ -1,0 +1,26 @@
+[
+  {
+    "name": "alpha",
+    "licence": "MIT",
+    "used_for": "Parsing `things`",
+    "section": "Rust crates"
+  },
+  {
+    "name": "beta (tests only)",
+    "licence": "Apache-2.0 OR MIT",
+    "used_for": "Temporary folders",
+    "section": "Rust crates"
+  },
+  {
+    "name": "A small `model` (about 1 MB)",
+    "licence": "Apache-2.0",
+    "used_for": "Tagging words",
+    "section": "Models"
+  },
+  {
+    "name": "`icons/*`",
+    "licence": "Project's own (MIT OR Apache-2.0)",
+    "used_for": "Placeholder images",
+    "section": "Other"
+  }
+]

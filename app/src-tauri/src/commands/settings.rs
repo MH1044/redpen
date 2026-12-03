@@ -8,7 +8,8 @@
 //! shortcut goes through [`Hotkeys::change`] (refused with `HotkeyInUse` or the AltGr message,
 //! the old one still registered); `settings.json` is written last, and a failed write undoes the
 //! shortcut change. No result carries a key: the own key goes into `secrets.json` and comes back
-//! only as `own_key_saved: true`.
+//! only as `own_key_saved: true`. A change of `ui.start_with_os` (module 10) goes to the system
+//! through [`Autostart`] before the file is written, and a refusal leaves both as they were.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -27,6 +28,7 @@ use tauri::{AppHandle, State};
 
 use super::CommandError;
 use crate::AppState;
+use crate::autostart::{self, AUTOSTART_FAILED, Autostart};
 use crate::hotkeys::{HotkeyError, HotkeyRegistrar, Hotkeys, KeyboardLayout};
 use crate::publik::SharedSettings;
 use crate::windows::SettingsTarget;
@@ -227,6 +229,8 @@ pub struct SettingsService {
     layout: Arc<dyn KeyboardLayout>,
     ai: Option<Arc<AiClient>>,
     desktop: Option<Desktop>,
+    /// What starts Redpen at sign-in; without it `ui.start_with_os` is only saved.
+    autostart: Option<Arc<dyn Autostart>>,
 }
 
 impl std::fmt::Debug for SettingsService {
@@ -261,6 +265,23 @@ impl SettingsService {
             layout,
             ai: None,
             desktop: None,
+            autostart: None,
+        }
+    }
+
+    /// The same service, switching `autostart` whenever `ui.start_with_os` changes.
+    pub fn with_autostart(mut self, autostart: Arc<dyn Autostart>) -> Self {
+        self.autostart = Some(autostart);
+        self
+    }
+
+    /// At start: makes the system agree with `ui.start_with_os`, so a Redpen that was moved or
+    /// installed again still starts at sign-in when the setting says so. A refusal is logged.
+    pub fn sync_autostart(&self) {
+        if let Some(a) = &self.autostart
+            && autostart::apply(a.as_ref(), self.get().ui.start_with_os).is_err()
+        {
+            tracing::warn!("start at sign-in could not be set");
         }
     }
 
@@ -418,8 +439,29 @@ impl SettingsService {
                 return Err(self.hotkey_error(e));
             }
         }
+        // Start at sign-in follows its setting; a refusal leaves the setting as it was.
+        let autostart = self
+            .autostart
+            .as_ref()
+            .filter(|_| next.ui.start_with_os != current.ui.start_with_os);
+        if let Some(a) = autostart
+            && autostart::apply(a.as_ref(), next.ui.start_with_os).is_err()
+        {
+            self.undo_hotkeys(&mut hotkeys, &before);
+            tracing::warn!("start at sign-in could not be changed");
+            return Err(CommandError(json!({
+                "kind": "Invalid",
+                "message": AUTOSTART_FAILED,
+                "field": "ui.start_with_os",
+            })));
+        }
         if let Err(e) = next.save(&self.config_dir) {
             self.undo_hotkeys(&mut hotkeys, &before);
+            if let Some(a) = autostart
+                && autostart::apply(a.as_ref(), current.ui.start_with_os).is_err()
+            {
+                tracing::warn!("start at sign-in could not be put back");
+            }
             return Err(CommandError::invalid(e.to_string()));
         }
         *shared = next.clone();
@@ -1033,6 +1075,101 @@ mod tests {
             .unwrap();
         assert_eq!(held.registered(), ["Ctrl+Alt+R"]);
         assert_eq!(s.view().hotkey_problem, None);
+    }
+
+    #[test]
+    fn start_at_sign_in_follows_its_setting() {
+        use crate::autostart::FakeAutostart;
+        let dir = tempfile::tempdir().unwrap();
+        let fake = Arc::new(FakeAutostart::new());
+        let settings: SharedSettings = Arc::new(RwLock::new(Settings::default()));
+        let s = SettingsService::new(
+            settings,
+            dir.path(),
+            Arc::new(Fake::default()),
+            Arc::new(NoAltGr),
+        )
+        .with_autostart(fake.clone());
+        // Off by default, and nothing is asked of the system at start.
+        s.sync_autostart();
+        assert_eq!((fake.enables(), fake.disables()), (0, 0));
+        assert!(
+            s.update(&json!({"ui": {"start_with_os": true}}))
+                .unwrap()
+                .ui
+                .start_with_os
+        );
+        assert!(fake.is_enabled());
+        // Another setting, or the same value again, asks nothing more.
+        s.update(&json!({"ui": {"update_check": false}})).unwrap();
+        s.update(&json!({"ui": {"start_with_os": true}})).unwrap();
+        assert_eq!((fake.enables(), fake.disables()), (1, 0));
+        assert!(Settings::load(dir.path()).unwrap().ui.start_with_os);
+        s.update(&json!({"ui": {"start_with_os": false}})).unwrap();
+        assert!(!fake.is_enabled());
+        assert_eq!((fake.enables(), fake.disables()), (1, 1));
+        assert!(!Settings::load(dir.path()).unwrap().ui.start_with_os);
+    }
+
+    #[test]
+    fn a_refused_start_at_sign_in_keeps_the_setting() {
+        use crate::autostart::FakeAutostart;
+        let dir = tempfile::tempdir().unwrap();
+        let fake = Arc::new(FakeAutostart::new());
+        fake.refuse(true);
+        let settings: SharedSettings = Arc::new(RwLock::new(Settings::default()));
+        let s = SettingsService::new(
+            settings,
+            dir.path(),
+            Arc::new(Fake::default()),
+            Arc::new(NoAltGr),
+        )
+        .with_autostart(fake.clone());
+        let e = s
+            .update(&json!({"ui": {"start_with_os": true}, "privacy": {"sent_log": true}}))
+            .unwrap_err();
+        assert_eq!(
+            e.0,
+            json!({"kind": "Invalid",
+                   "message": "Redpen could not change whether it starts when you sign in. Try again.",
+                   "field": "ui.start_with_os"})
+        );
+        // Nothing of the patch was kept or saved.
+        assert!(!s.get().ui.start_with_os);
+        assert!(!s.get().privacy.sent_log);
+        assert!(!dir.path().join("settings.json").exists());
+    }
+
+    #[test]
+    fn at_start_the_system_is_made_to_agree_with_the_setting() {
+        use crate::autostart::FakeAutostart;
+        let dir = tempfile::tempdir().unwrap();
+        // The setting is on, but the system forgot (Redpen was installed again).
+        let mut on = Settings::default();
+        on.ui.start_with_os = true;
+        let fake = Arc::new(FakeAutostart::new());
+        let s = SettingsService::new(
+            Arc::new(RwLock::new(on)),
+            dir.path(),
+            Arc::new(Fake::default()),
+            Arc::new(NoAltGr),
+        )
+        .with_autostart(fake.clone());
+        s.sync_autostart();
+        assert!(fake.is_enabled());
+        assert_eq!((fake.enables(), fake.disables()), (1, 0));
+        // The setting is off, but the system still starts Redpen.
+        let fake = Arc::new(FakeAutostart::enabled());
+        let s = SettingsService::new(
+            Arc::new(RwLock::new(Settings::default())),
+            dir.path(),
+            Arc::new(Fake::default()),
+            Arc::new(NoAltGr),
+        )
+        .with_autostart(fake.clone());
+        s.sync_autostart();
+        assert!(!fake.is_enabled());
+        assert_eq!((fake.enables(), fake.disables()), (0, 1));
     }
 
     #[test]

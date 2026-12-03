@@ -31,9 +31,12 @@ that ignore synthetic keyboard input.
 
 This is the complete list (`docs/ARCHITECTURE.md` §8). Nothing else contacts the network, and
 tests over the fake transport prove that a check-only session makes no request at all. Each call
-arrives with the module named; at version 0.1.0 everything but the update check exists.
+arrives with the module named, and a test reads every address written in the source and fails
+when its host is not named in this file.
 
 1. **Chat calls** to the chosen provider (module 04): `POST {publik API | your own key | local}/chat/completions`.
+   publik API is `https://publikhq.com/api/v1`, on the host `publikhq.com`; your own key goes
+   to the address you enter in Settings, and nowhere else.
 2. **Publik housekeeping** (module 03): `POST /installs` after consent, `POST /installs/revoke` on
    Disconnect, `GET /wallet` at start and when Settings opens, only while publik API is the chosen
    AI provider and a credential exists; never while your own key or a local model is chosen.
@@ -55,11 +58,22 @@ arrives with the module named; at version 0.1.0 everything but the update check 
    or more digits (invariant 13), and the Test of the search key searches for the word `redpen`.
    The interface names a result by an id; only the shell holds its address, and hands the
    browser nothing but an `http` or `https` address.
-5. **Update check** (module 10): one `GET` of the public releases feed, carrying nothing but the
-   request and a `User-Agent` of `Redpen/<version>`; off in development builds; switchable off in
-   Settings.
+5. **Update check** (module 10): one `GET` of the public releases feed,
+   `https://api.github.com/repos/<owner>/redpen/releases/latest` on `api.github.com`, when the
+   app starts and every 24 hours after that. It carries exactly two headers, a `User-Agent` of
+   `Redpen/<version>` and `Accept: application/vnd.github+json`: no body, no query string, no
+   cookie, no key and nothing about you or this computer. It is never sent by a development
+   build, and Settings → General → "Check for updates" switches it off. Nothing is downloaded
+   and nothing is installed: a newer version only adds one item to the tray menu. A failed
+   check shows nothing and is not tried again until the next day.
 
 Opening a claim or top-up link hands the URL to the system browser; the app itself sends nothing.
+The tray's "Redpen 0.5.0 is available" hands the browser the release page on `github.com`, and
+only an `https` address on that host is accepted from the feed's answer.
+
+Start at sign-in (Settings → General, off until you turn it on) sends nothing: it writes one
+per-user entry, in the registry on Windows and in the autostart folder on Linux, and turning it
+off removes the entry.
 
 What each feature sends, and what never leaves the machine, is listed feature by feature in
 `docs/PUBLIK-INTEGRATION.md` §10, and the consent screen says it in one sentence before the first

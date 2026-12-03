@@ -1,11 +1,12 @@
 //! The tray icon and its menu (docs/PRODUCT.md §5): **Open Settings**; the publik balance line
 //! (docs/PUBLIK-INTEGRATION.md §9, "$3.12 of publik balance"), a disabled item shown only once
 //! publik API is set up on this computer; **Pause Redpen**, a check item that lets go of every
-//! hotkey and greys the icon; **Quit**.
+//! hotkey and greys the icon; **Quit**. Once the update check has found a newer release
+//! (module 10), the menu starts with "Redpen 0.5.0 is available", which opens the release page.
 //!
 //! What the menu holds is decided by [`menu_items`], and the grey icon by [`greyed`], without
-//! Tauri, so tests check them; [`Tray`] builds the menu and keeps the balance item, the pause
-//! item and the icon up to date.
+//! Tauri, so tests check them; [`Tray`] builds the menu and keeps the update item, the balance
+//! item, the pause item and the icon up to date.
 
 use std::sync::Mutex;
 
@@ -17,6 +18,8 @@ use tauri::{AppHandle, Manager, Runtime};
 use crate::publik::balance_line;
 use crate::status::PublikStatus;
 
+/// The item that opens the release page of a newer version; present only once one was found.
+pub const UPDATE_ID: &str = crate::updates::UPDATE_ID;
 /// The item that opens Settings.
 pub const SETTINGS_ID: &str = "settings";
 /// The disabled item with the balance line.
@@ -55,7 +58,17 @@ pub fn balance_label(status: Option<&PublikStatus>) -> Option<String> {
 /// The tray menu: Open Settings, the balance line (disabled) when there is one, Pause Redpen (a
 /// check item), Quit.
 pub fn menu_items(balance: Option<&str>) -> Vec<TrayItem> {
-    let mut items = vec![TrayItem::plain(SETTINGS_ID, "Open Settings")];
+    menu_items_with(balance, None)
+}
+
+/// The tray menu once the update check has run: [`menu_items`], with `update` ("Redpen 0.5.0
+/// is available") as the first item when a newer release was found.
+pub fn menu_items_with(balance: Option<&str>, update: Option<&str>) -> Vec<TrayItem> {
+    let mut items = Vec::new();
+    if let Some(label) = update {
+        items.push(TrayItem::plain(UPDATE_ID, label));
+    }
+    items.push(TrayItem::plain(SETTINGS_ID, "Open Settings"));
     if let Some(label) = balance {
         items.push(TrayItem {
             id: BALANCE_ID,
@@ -96,6 +109,7 @@ pub struct Tray<R: Runtime> {
     menu: Menu<R>,
     icon: TrayIcon<R>,
     normal: Image<'static>,
+    update: Mutex<Option<MenuItem<R>>>,
     balance: Mutex<Option<MenuItem<R>>>,
     pause: CheckMenuItem<R>,
 }
@@ -152,21 +166,47 @@ impl<R: Runtime> Tray<R> {
             menu,
             icon,
             normal,
+            update: Mutex::new(None),
             balance: Mutex::new(balance_item),
             pause: pause_item.expect("the menu has a pause item"),
         })
     }
 
+    /// Shows `label` ("Redpen 0.5.0 is available") as the first item of the menu, adding it
+    /// if it is not there yet.
+    pub fn show_update(&self, app: &AppHandle<R>, label: String) {
+        let mut current = self.update.lock().unwrap_or_else(|e| e.into_inner());
+        let result = match current.as_ref() {
+            Some(item) => item.set_text(label),
+            None => MenuItem::with_id(app.app_handle(), UPDATE_ID, label, true, None::<&str>)
+                .and_then(|item| {
+                    self.menu.insert(&item as &dyn IsMenuItem<R>, 0)?;
+                    *current = Some(item);
+                    Ok(())
+                }),
+        };
+        if result.is_err() {
+            tracing::warn!("the tray's update item could not be shown");
+        }
+    }
+
     /// Shows `label` as the balance item, adding it after Open Settings if it is not there, or
     /// removes the item when `label` is `None`.
     pub fn show_balance(&self, app: &AppHandle<R>, label: Option<String>) {
+        // After Open Settings, which the update item comes before when there is one.
+        let position = 1 + usize::from(
+            self.update
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_some(),
+        );
         let mut current = self.balance.lock().unwrap_or_else(|e| e.into_inner());
         let result = match (label, current.as_ref()) {
             (Some(label), Some(item)) => item.set_text(label),
             (Some(label), None) => {
                 MenuItem::with_id(app.app_handle(), BALANCE_ID, label, false, None::<&str>)
                     .and_then(|item| {
-                        self.menu.insert(&item as &dyn IsMenuItem<R>, 1)?;
+                        self.menu.insert(&item as &dyn IsMenuItem<R>, position)?;
                         *current = Some(item);
                         Ok(())
                     })
@@ -257,6 +297,30 @@ mod tests {
             balance_label(Some(&fresh)).unwrap(),
             "$0.00 · link this computer for $0.05 of free use"
         );
+    }
+
+    #[test]
+    fn a_newer_version_is_the_first_item() {
+        let label = crate::updates::tray_label(&semver::Version::new(0, 5, 0));
+        let items = menu_items_with(None, Some(&label));
+        assert_eq!(ids(&items), ["update", "settings", "pause", "quit"]);
+        assert_eq!(
+            items[0],
+            TrayItem {
+                id: "update",
+                label: "Redpen 0.5.0 is available".into(),
+                enabled: true,
+                checked: None
+            }
+        );
+        let items = menu_items_with(Some("$3.12 of publik balance"), Some(&label));
+        assert_eq!(
+            ids(&items),
+            ["update", "settings", "balance", "pause", "quit"]
+        );
+        // Without a newer version the menu is as it always was.
+        assert_eq!(menu_items_with(None, None), menu_items(None));
+        assert!(ids(&menu_items(Some("x"))).iter().all(|id| *id != "update"));
     }
 
     #[test]

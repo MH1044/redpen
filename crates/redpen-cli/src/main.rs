@@ -3,7 +3,8 @@
 //! 01 `check`, `fix-all` and the `check-speed` measurement; module 02 `chat` and the
 //! `--provider` choice; module 04 `rewrite`, `prompt`, `redact`, `diff`, the `eval-rewrite`
 //! measurement and `--provider publik-env`; module 08 `check --dictionary` and the four
-//! `--style` presets; module 09 `plagiarism` and the `eval-plagiarism` measurement.
+//! `--style` presets; module 09 `plagiarism` and the `eval-plagiarism` measurement; module 10
+//! `release-check`, what the Release workflow asks before it builds anything.
 
 mod cmd;
 mod providers;
@@ -28,6 +29,7 @@ Usage: redpen --version [--json]
        redpen plagiarism (--plan-only | --provider Q [--recording R])
                          [--style T] [--accessed YYYY-MM-DD] FILE
        redpen eval-plagiarism [--provider Q] [--recording R] CORPUS
+       redpen release-check --version V [--root DIR]
        redpen --help
 
 D: american (the default), british, australian, canadian or indian.
@@ -42,6 +44,8 @@ Q: fake, publik-env (reads PUBLIK_API_KEY and PUBLIK_API_BASE_URL) or own-key-en
    Brave Search API key from REDPEN_SEARCH_KEY). plagiarism --plan-only sends nothing.
 T: apa7, mla9 or chicago18: each source of the report then carries its citation.
 eval-rewrite and eval-plagiarism spend money on publik API: each asks before sending anything.
+release-check: whether the repository at DIR (the current folder by default) can be released
+   as version V: its release notes, the three places the version is written, the app token.
 ";
 
 fn main() {
@@ -74,6 +78,7 @@ fn run(args: &[String], input: &mut dyn BufRead, out: &mut dyn Write, err: &mut 
         Some("eval-plagiarism") => {
             return cmd::eval_plagiarism::run(&args[1..], input, out, err);
         }
+        Some("release-check") => return cmd::release_check::run(&args[1..], out, err),
         _ => {}
     }
     let mut version = false;
@@ -161,6 +166,7 @@ mod tests {
         assert!(out.contains("redpen rewrite --action A"));
         assert!(out.contains("redpen plagiarism (--plan-only | --provider Q [--recording R])"));
         assert!(out.contains("redpen eval-plagiarism [--provider Q] [--recording R] CORPUS"));
+        assert!(out.contains("redpen release-check --version V [--root DIR]"));
         let (code, out, _) = run_capturing(&[]);
         assert_eq!(code, 0);
         assert!(out.starts_with("Usage: redpen"));
