@@ -1024,6 +1024,10 @@ fn c16_the_key_never_appears_in_errors_replies_or_logs() {
         .with_ansi(false)
         .with_writer(move || writer.clone())
         .finish();
+    // While only one subscriber exists, `tracing` decides whether a log line is of interest from
+    // the thread that meets it first, so a test running beside this one, with no subscriber,
+    // could still switch a line off. A second subscriber kept alive makes it ask every one.
+    let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
     let seen = tracing::subscriber::with_default(subscriber, || {
         tracing::callsite::rebuild_interest_cache();
         run(every_publik_outcome())
