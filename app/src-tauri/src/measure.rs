@@ -6,7 +6,8 @@
 //! capture of the selection from the window in front (the refusals, the key wait, Ctrl+C and the
 //! clipboard restored) and Harper's check, through the same [`Sessions::open`] the shortcut
 //! calls. It prints `{"p95_ms": N}` (nearest rank) and exits 0 when N is at most 300, 1 when it
-//! is above, and 2 when it could not measure. Nothing is sent anywhere: the chat client has a
+//! is above, and 2 when it could not measure. One capture that is not timed comes first, so a
+//! helper window that is not yet taking keys does not count as a slow or failed capture. Nothing is sent anywhere: the chat client has a
 //! transport with no answers.
 
 use std::time::Duration;
@@ -85,6 +86,11 @@ mod desktop {
     };
 
     use super::{RUNS, text};
+
+    /// How often the capture that is not timed is tried before the measurement gives up.
+    const WARM_UP_TRIES: usize = 5;
+    /// The pause between two such tries.
+    const WARM_UP_PAUSE: Duration = Duration::from_millis(200);
 
     /// The helper window, driven one line at a time (its protocol is in
     /// `crates/redpen-os/src/bin/redpen-testwin.rs`).
@@ -214,6 +220,25 @@ mod desktop {
         let mut win = TestWin::start()?;
         win.cmd("focus normal")?;
         win.cmd(&format!("set {text}"))?;
+        // On a desktop that has only just started, the helper's window can be in front before
+        // it takes keys, and the first Ctrl+C is then lost. One capture that is not timed comes
+        // first, tried a few times; the timed captures after it get no second try.
+        let mut ready = false;
+        for _ in 0..WARM_UP_TRIES {
+            win.cmd("focus normal")?;
+            win.cmd(&format!("select 0 {units}"))?;
+            win.wait_front()?;
+            let opened = runtime.block_on(sessions.open(&settings));
+            sessions.close_all();
+            if opened.is_ok_and(|session| session.text == text) {
+                ready = true;
+                break;
+            }
+            std::thread::sleep(WARM_UP_PAUSE);
+        }
+        if !ready {
+            return Err("the helper window never gave its selection".into());
+        }
         let mut samples = Vec::with_capacity(RUNS);
         for _ in 0..RUNS {
             win.cmd("focus normal")?;
