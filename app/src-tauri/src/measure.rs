@@ -70,6 +70,7 @@ pub fn run() -> i32 {
 #[cfg(windows)]
 mod desktop {
     use std::io::{BufRead, BufReader, Write};
+    use std::os::windows::process::CommandExt;
     use std::path::PathBuf;
     use std::process::{Child, ChildStdin, Command, Stdio};
     use std::sync::Arc;
@@ -87,6 +88,8 @@ mod desktop {
 
     use super::{RUNS, text};
 
+    /// The process creation flag that gives a console program no console window.
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     /// How often the capture that is not timed is tried before the measurement gives up.
     const WARM_UP_TRIES: usize = 5;
     /// The pause between two such tries.
@@ -110,7 +113,12 @@ mod desktop {
                         .map(|exe| exe.with_file_name("redpen-testwin.exe"))
                 })
                 .ok_or("the helper window's path is unknown")?;
+            // The helper is a console program and a release build of Redpen has no console, so
+            // Windows would give the helper a console window of its own. That window counts as
+            // the helper's, can end up in front instead of its edit boxes, and turns the
+            // capture's Ctrl+C into an interrupt that ends the helper. It gets no console window.
             let mut child = Command::new(&path)
+                .creation_flags(CREATE_NO_WINDOW)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::inherit())
