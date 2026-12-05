@@ -102,7 +102,7 @@ impl Tree {
         write(
             "app/src-tauri/tauri.conf.json",
             format!(
-                "{{\n  \"productName\": \"Redpen\",\n  \"version\": \"{}\",\n  \"identifier\": \"org.redpen.app\"\n}}\n",
+                "{{\n  \"productName\": \"Redpen\",\n  \"version\": \"{}\",\n  \"identifier\": \"io.github.mh1044.redpen\"\n}}\n",
                 self.tauri
             ),
         );

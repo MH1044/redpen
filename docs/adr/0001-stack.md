@@ -21,6 +21,11 @@ and TypeScript interface built with Vite for the popup and Settings. One stable 
 pinned in `rust-toolchain.toml`. The app identifier is `org.redpen.app` as a placeholder until a
 domain is settled; it is fixed at the packaging module, because installers key on it.
 
+**Settled on 2026-12-05:** the identifier is `io.github.mh1044.redpen`, the reverse-DNS form of
+the project's GitHub address, because the project owns no domain. It was settled before the first
+release, so no installed copy carries the placeholder. Redpen's data folder is named after the
+app (`Redpen` on Windows, `redpen` on Linux) and does not follow the identifier.
+
 ## Consequences
 
 - One language for the core and the capture code, with a test suite that runs on both CI runners

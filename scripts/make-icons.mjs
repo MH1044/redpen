@@ -1,11 +1,14 @@
-// Writes the placeholder app icons (app/src-tauri/icons/): a red disc, as PNG at 32, 128 and
-// 256 pixels and as a classic Windows ICO holding 16, 32 and 48 pixel images. Tauri needs an
-// .ico on Windows and a .png elsewhere at build time; the tray reuses the embedded icon. Uses only
-// Node's standard library, so a fresh clone can regenerate the files:
+// Writes the app icons (app/src-tauri/icons/): Redpen's mark, a white pen nib on a red rounded
+// square, as PNG at 32, 128 and 256 pixels and as a classic Windows ICO holding 16, 32 and 48
+// pixel images. Tauri needs an .ico on Windows and a .png elsewhere at build time; the tray reuses
+// the embedded icon (Tauri embeds the ICO's largest image, and Windows shrinks it for the tray).
+// Uses only Node's standard library, so a fresh clone can regenerate the files:
 //
 //   node scripts/make-icons.mjs [output directory]
 //
-// The installers carry these until designed icons replace them.
+// The mark is drawn from the geometry below, so every size is rendered, not scaled: below
+// 64 pixels the nib's slit is left out, below 32 the gap before its collar, and below 24 its
+// breather hole, so the small sizes stay a clean shape.
 
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -14,28 +17,76 @@ import { deflateSync } from 'node:zlib'
 const outDir = process.argv[2] ?? join('app', 'src-tauri', 'icons')
 
 const RED = [214, 40, 40]
-const DARK = [160, 24, 24]
+const WHITE = [255, 255, 255]
 
-/** RGBA pixels of a red disc with a darker rim, anti-aliased at the edge. */
-function disc(size) {
+// The tile, in fractions of the image: a rounded square inset on every side.
+const TILE_INSET = 0.03
+const TILE_RADIUS = 0.22
+// The nib, in fractions of its length unit NIB (itself a fraction of the image). Along its axis
+// u runs from the tip (0) to the back; v runs across it. The body widens from the tip to its
+// full half-width at BODY_CURVE, ends at BODY_END, and a separate collar follows after a gap.
+const NIB = 0.8
+const HALF_WIDTH = 0.25
+const BODY_CURVE = 0.6
+const BODY_END = 0.72
+const COLLAR_GAP = 0.06
+const COLLAR = 0.14
+const HOLE_AT = 0.5
+const HOLE_RADIUS = 0.065
+const SLIT_WIDTH = 0.03
+
+/** Which details a size can carry and still read cleanly. */
+function details(size) {
+  return { slit: size >= 64, gap: size >= 32, hole: size >= 24 }
+}
+
+/** What covers the point (x, y) of the unit image: 0 nothing, 1 the red tile, 2 the white nib. */
+function cover(x, y, d) {
+  const edge = 0.5 - TILE_INSET - TILE_RADIUS
+  const qx = Math.abs(x - 0.5) - edge
+  const qy = Math.abs(y - 0.5) - edge
+  const outside =
+    Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - TILE_RADIUS
+  if (outside > 0) return 0
+  // The axis runs from the tip, lower left, to the back, upper right; the nib is centred.
+  const s = Math.SQRT1_2
+  const length = BODY_END + (d.gap ? COLLAR_GAP : 0) + COLLAR
+  const tipX = 0.5 - s * NIB * (length / 2)
+  const tipY = 0.5 + s * NIB * (length / 2)
+  const u = ((x - tipX) * s - (y - tipY) * s) / NIB
+  const v = Math.abs((x - tipX) * s + (y - tipY) * s) / NIB
+  if (u >= 0 && u <= BODY_END) {
+    const t = Math.min(u / BODY_CURVE, 1)
+    if (v > HALF_WIDTH * (1 - (1 - t) * (1 - t))) return 1
+    if (d.hole && (u - HOLE_AT) ** 2 + v * v <= HOLE_RADIUS ** 2) return 1
+    if (d.slit && u <= HOLE_AT && v <= SLIT_WIDTH / 2) return 1
+    return 2
+  }
+  const collar = BODY_END + (d.gap ? COLLAR_GAP : 0)
+  return u >= collar && u <= collar + COLLAR && v <= HALF_WIDTH ? 2 : 1
+}
+
+/** RGBA pixels of the mark, anti-aliased by sampling each pixel on a grid. */
+function mark(size) {
   const rgba = new Uint8Array(size * size * 4)
-  const centre = size / 2
-  const radius = size / 2 - 0.5
-  const rim = Math.max(1, size / 12)
+  const grid = size <= 64 ? 16 : 6
+  const d = details(size)
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      const dx = x + 0.5 - centre
-      const dy = y + 0.5 - centre
-      const d = Math.sqrt(dx * dx + dy * dy)
-      // Coverage of the pixel by the disc: 1 inside, 0 outside, a linear ramp across one pixel.
-      const coverage = Math.min(1, Math.max(0, radius - d + 0.5))
-      if (coverage <= 0) continue
-      const colour = d > radius - rim ? DARK : RED
+      let tile = 0
+      let nib = 0
+      for (let j = 0; j < grid; j++) {
+        for (let i = 0; i < grid; i++) {
+          const what = cover((x + (i + 0.5) / grid) / size, (y + (j + 0.5) / grid) / size, d)
+          if (what > 0) tile++
+          if (what === 2) nib++
+        }
+      }
+      if (tile === 0) continue
+      const white = nib / tile
       const i = (y * size + x) * 4
-      rgba[i] = colour[0]
-      rgba[i + 1] = colour[1]
-      rgba[i + 2] = colour[2]
-      rgba[i + 3] = Math.round(coverage * 255)
+      for (let c = 0; c < 3; c++) rgba[i + c] = Math.round(RED[c] * (1 - white) + WHITE[c] * white)
+      rgba[i + 3] = Math.round((tile / (grid * grid)) * 255)
     }
   }
   return rgba
@@ -91,7 +142,7 @@ function png(size, rgba) {
 /** A classic ICO: 32-bit BGRA images with an AND mask, bottom-up rows. */
 function ico(sizes) {
   const images = sizes.map((size) => {
-    const rgba = disc(size)
+    const rgba = mark(size)
     const maskRow = Math.ceil(size / 32) * 4
     const header = Buffer.alloc(40)
     header.writeUInt32LE(40, 0)
@@ -139,8 +190,8 @@ function ico(sizes) {
 }
 
 mkdirSync(outDir, { recursive: true })
-writeFileSync(join(outDir, '32x32.png'), png(32, disc(32)))
-writeFileSync(join(outDir, '128x128.png'), png(128, disc(128)))
-writeFileSync(join(outDir, 'icon.png'), png(256, disc(256)))
+writeFileSync(join(outDir, '32x32.png'), png(32, mark(32)))
+writeFileSync(join(outDir, '128x128.png'), png(128, mark(128)))
+writeFileSync(join(outDir, 'icon.png'), png(256, mark(256)))
 writeFileSync(join(outDir, 'icon.ico'), ico([16, 32, 48]))
 console.log(`icons written to ${outDir}`)

@@ -94,7 +94,7 @@ them; the plagiarism corpus (module 09) quotes public-domain works, each with it
 
 | Item | Licence | Note |
 |---|---|---|
-| `app/src-tauri/icons/*` | Project's own (MIT OR Apache-2.0) | Placeholder images written by `scripts/make-icons.mjs` until designed icons replace them |
+| `app/src-tauri/icons/*` | Project's own (MIT OR Apache-2.0) | Redpen's mark, a white pen nib on a red rounded square, drawn at every size by `scripts/make-icons.mjs` |
 | NSIS (Nullsoft Scriptable Install System) | zlib/libpng | The Windows installer and uninstaller are NSIS programs: the Tauri bundler downloads NSIS in continuous integration and builds them with it (module 10) |
 | The AppImage runtime | MIT | The small program at the start of the Linux AppImage that unpacks and starts Redpen; added by the AppImage tools when the bundle is built (module 10) |
 | Microsoft Edge WebView2 Runtime | Microsoft's own terms | Not part of the installer: on a Windows 10 computer without it, the installer downloads Microsoft's bootstrapper, which installs it (module 10) |
