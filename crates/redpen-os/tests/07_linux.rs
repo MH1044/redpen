@@ -3,7 +3,7 @@
 //! are the fake tests in `crates/redpen-core/tests/07_platforms.rs`.
 //!
 //! The clipboard tests replace the X11 CLIPBOARD, so they run only with `REDPEN_DESKTOP_TESTS=1`
-//! (Design notes): in CI on `ubuntu-latest` under `xvfb-run`, and on a developer's computer only
+//! (Design notes): in CI on `ubuntu-24.04` under `xvfb-run`, and on a developer's computer only
 //! on purpose. Without it each prints the skip line and passes. They share one lock, so two of
 //! them never run at once. No window manager runs under `xvfb-run`, so there is no active window:
 //! these tests use `X11Clipboard` only.
@@ -125,7 +125,7 @@ fn t01_a_restored_clipboard_survives_a_second_cycle() {
 }
 
 // Bullet 8: the Linux capture is compiled into this test binary, which `verify` builds and runs on
-// `ubuntu-latest`. Naming the entry points with their types is the whole check: nothing here
+// `ubuntu-24.04`. Naming the entry points with their types is the whole check: nothing here
 // connects to a display or a bus.
 #[test]
 fn t08_the_linux_capture_is_compiled_in() {

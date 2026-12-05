@@ -9,7 +9,7 @@
 | Golden cases | `tests/cases/NN-slug/<case>/`, driven by `crates/redpen-cli/tests/golden.rs` through the `redpen` binary | `verify` |
 | Hygiene | `crates/redpen-cli/tests/hygiene.rs` | `verify`, CI |
 | Windows integration | `crates/redpen-os/tests/05_capture_windows.rs` with the helper window `redpen-testwin`; the popup latency check of `app/src-tauri/tests/06_hotkeys.rs` (`redpen-app --measure-popup`, release build) | CI `windows-integration` |
-| Linux integration | `crates/redpen-os/tests/07_linux.rs`: the X11 clipboard's save and restore on a real X server | CI `verify` on `ubuntu-latest`, a step after `verify` under `xvfb-run` |
+| Linux integration | `crates/redpen-os/tests/07_linux.rs`: the X11 clipboard's save and restore on a real X server | CI `verify` on `ubuntu-24.04`, a step after `verify` under `xvfb-run` |
 | Launch smoke | `redpen-app --smoke`: starts, builds the tray and hidden windows, waits for the UI's `ready` event, exits 0 within 20 s | CI, a step after `verify` on both runners from module 00 (`windows-integration` from module 05); Ubuntu under `xvfb-run` |
 | Gates | `scripts/gates.sh <gate>` / `scripts/gates.ps1 <gate>` | before a release, and by the maintainer when they spend money |
 | Manual | §8 | before a release |
@@ -161,11 +161,11 @@ fake process name.
 
 | Job | Runner | From module | What |
 |---|---|---|---|
-| `verify` | `windows-latest`, `ubuntu-latest` | 00 | `scripts/verify`, then the launch smoke (`redpen-app --smoke`; Ubuntu under `xvfb-run`); Ubuntu installs Tauri's Linux prerequisites and, from module 07, runs the X11 clipboard tests under `xvfb-run` |
+| `verify` | `windows-latest`, `ubuntu-24.04` | 00 | `scripts/verify`, then the launch smoke (`redpen-app --smoke`; Ubuntu under `xvfb-run`); Ubuntu installs Tauri's Linux prerequisites and, from module 07, runs the X11 clipboard tests under `xvfb-run` |
 | `windows-integration` | `windows-latest` | 05 | capture and clipboard tests with `redpen-testwin`; launch smoke; the popup latency check (module 06) |
 | `installer-windows` | `windows-latest` | 10 | on a push to `main`: build the NSIS installer, install it silently into a temporary folder, `redpen-app.exe --smoke`, uninstall silently, the folder is gone |
-| `installer-linux` | `ubuntu-latest` | 10 | on a push to `main`: build the AppImage and the `.deb`, start the AppImage with `--smoke` under `dbus-run-session` and `xvfb-run` |
-| `release.yml`: `check`, `verify`, `bundle`, `publish` | `windows-latest`, `ubuntu-latest` | 10 | on a tag: the release check (`scripts/release-check`), verify, build installers, draft the release with `docs/releases/<version>.md`, publish when green |
+| `installer-linux` | `ubuntu-24.04` | 10 | on a push to `main`: build the AppImage and the `.deb`, start the AppImage with `--smoke` under `dbus-run-session` and `xvfb-run` |
+| `release.yml`: `check`, `verify`, `bundle`, `publish` | `windows-latest`, `ubuntu-24.04` | 10 | on a tag: the release check (`scripts/release-check`), verify, build installers, draft the release with `docs/releases/<version>.md`, publish when green |
 
 If synthetic input does not reach windows on the hosted runner, module 05 records it, keeps the
 test runnable locally with `REDPEN_DESKTOP_TESTS=1`, and moves those checks to the manual list.

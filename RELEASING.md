@@ -5,7 +5,7 @@ Releases are cut by pushing a tag, and only by that. The Release workflow
 steps, each waiting for the one before it:
 
 1. **check**: the release check (below). A refusal stops everything before anything is built.
-2. **verify**: the full check, `scripts/verify.sh`, on `windows-latest` and `ubuntu-latest`.
+2. **verify**: the full check, `scripts/verify.sh`, on `windows-latest` and `ubuntu-24.04`.
 3. **bundle**: the installers. Windows: an NSIS installer that installs for the current user,
    without administrator rights, and fetches the WebView2 runtime on a Windows 10 computer that
    lacks it. Linux: an AppImage and a `.deb`. There is no macOS build (ADR-0008).

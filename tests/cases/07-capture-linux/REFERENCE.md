@@ -22,7 +22,7 @@ Module 07 adds no command-line command, so this folder holds no golden case.
 | 5 | `t05_xdg_session_type_wayland_is_wayland`, `t05_deliver_on_wayland_only_sets_the_clipboard`, `t05_accept_on_wayland_reports_on_clipboard_and_remembers_no_undo`, `t05_the_wayland_messages_are_the_spec_strings`, `t05_delivered_serialises_as_typed_or_on_clipboard` |
 | 6 | `t06_the_password_note_is_for_x11_without_the_accessibility_bus`, `t06_without_the_bus_the_blocklist_still_refuses` |
 | 7 | `t07_the_check_hotkey_is_ctrl_alt_r_on_every_platform`, `t07_wayland_display_set_is_wayland`, `t07_platform_for_follows_the_session_type_then_the_display` |
-| 8 | `07_linux.rs`: `t08_the_linux_capture_is_compiled_in`; the rest is the `verify` job on `ubuntu-latest` |
+| 8 | `07_linux.rs`: `t08_the_linux_capture_is_compiled_in`; the rest is the `verify` job on `ubuntu-24.04` |
 
 Bullets 2 and 3 keep invariant 3 on Linux (nothing is copied from a blocklisted process or a
 password field); bullet 4 keeps invariant 4 (the same checks run again before a paste).
@@ -135,7 +135,7 @@ from the restored contents gives them back again.
 
 These tests replace the clipboard, so they run only with `REDPEN_DESKTOP_TESTS=1`; without it
 each prints "Set REDPEN_DESKTOP_TESTS=1 to run the desktop tests; they replace the clipboard." and
-passes. CI runs them on `ubuntu-latest` in a step after `verify`: `dbus-run-session -- xvfb-run -a
+passes. CI runs them on `ubuntu-24.04` in a step after `verify`: `dbus-run-session -- xvfb-run -a
 cargo test -p redpen-os --test 07_linux -- --test-threads=1`. They hold one lock, so two never run
 at once.
 

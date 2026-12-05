@@ -33,7 +33,7 @@ env:
 jobs:
   check:
     name: release check
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -62,7 +62,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        os: [windows-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -108,7 +108,7 @@ jobs:
         include:
           - os: windows-latest
             bundles: nsis
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             bundles: appimage,deb
     runs-on: ${{ matrix.os }}
     steps:
@@ -166,7 +166,7 @@ jobs:
     name: publish
     if: github.event_name == 'push'
     needs: [check, verify, bundle]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     env:

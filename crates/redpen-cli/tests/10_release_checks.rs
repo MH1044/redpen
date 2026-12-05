@@ -925,7 +925,7 @@ fn t09_the_linux_installer_smoke_job_is_in_ci() {
     let ci = read(".github/workflows/ci.yml");
     let text = job(&ci, "installer-linux");
     let lower = text.to_lowercase();
-    assert!(text.contains("ubuntu-latest"), "on the Linux runner");
+    assert!(text.contains("ubuntu-24.04"), "on the Linux runner");
     assert!(
         lower.contains("appimage") && lower.contains("deb"),
         "it builds both"
@@ -966,7 +966,7 @@ fn e_the_release_workflow_checks_verifies_builds_and_publishes_last() {
         "the notes gate's sentence is the release check's"
     );
     assert!(
-        release.contains("windows-latest") && release.contains("ubuntu-latest"),
+        release.contains("windows-latest") && release.contains("ubuntu-24.04"),
         "both runners"
     );
     assert!(lower.contains("verify"), "verify before the bundles");

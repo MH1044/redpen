@@ -2,7 +2,7 @@
 //! fakes, on every operating system. A test named `tNN_…` covers bullet NN, `e_…` an error path
 //! the Scope introduces, and `s_…` a Scope bullet or a Design note the numbered list leaves
 //! implicit. Bullet 1 is the real X11 test in `crates/redpen-os/tests/07_linux.rs`; bullet 8 is
-//! the `verify` job on `ubuntu-latest`, which compiles that file with the Linux capture.
+//! the `verify` job on `ubuntu-24.04`, which compiles that file with the Linux capture.
 //! Bullets 2 to 4 also keep invariants 3 and 4 (docs/ARCHITECTURE.md §7) on Linux.
 //!
 //! Expected values come from the spec (its Scope, Interfaces and Design notes), from
