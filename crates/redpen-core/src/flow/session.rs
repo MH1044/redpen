@@ -1297,7 +1297,7 @@ mod tests {
             f.sessions
                 .citation(&s.id, "p1", CitationStyle::Chicago18)
                 .unwrap(),
-            "example.org. \"Coral reefs of the world.\" September 30, 2026. https://www.example.org/reefs/0."
+            "\"Coral reefs of the world.\" example.org. September 30, 2026. https://www.example.org/reefs/0."
         );
         // The access date is the clock's local day: the fixture's clock reads 1970-01-01.
         f.sessions

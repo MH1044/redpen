@@ -66,9 +66,9 @@ page. Nothing is searched until the user presses the button.
 
    | Style | With a published date | Without one |
    |---|---|---|
-   | APA 7 | `Coral reefs of the world. (2026, September 30). example.org. https://www.example.org/reefs/coral` | `Coral reefs of the world. (n.d.). example.org. Retrieved October 26, 2026, from https://www.example.org/reefs/coral` |
+   | APA 7 | `Coral reefs of the world. (2026, September 30). example.org. https://www.example.org/reefs/coral` | `Coral reefs of the world. (n.d.). example.org. https://www.example.org/reefs/coral` |
    | MLA 9 | `"Coral reefs of the world." example.org, 30 Sept. 2026, www.example.org/reefs/coral. Accessed 26 Oct. 2026.` | `"Coral reefs of the world." example.org, www.example.org/reefs/coral. Accessed 26 Oct. 2026.` |
-   | Chicago 18 | `example.org. "Coral reefs of the world." September 30, 2026. https://www.example.org/reefs/coral.` | `example.org. "Coral reefs of the world." Accessed October 26, 2026. https://www.example.org/reefs/coral.` |
+   | Chicago 18 | `"Coral reefs of the world." example.org. September 30, 2026. https://www.example.org/reefs/coral.` | `"Coral reefs of the world." example.org. Accessed October 26, 2026. https://www.example.org/reefs/coral.` |
 
    This module checks each pattern against the style's own guidance (the APA Style website, the MLA
    Handbook's public pages, the Chicago Manual of Style Online quick guide) and records the pages and
@@ -215,6 +215,22 @@ charge_micros?, stopped_after?, stop?: SearchStop}`, or before any search the er
     second asks for a sign-in), so the APA and Chicago rows of the table stand as written at
     planning and are on the maintainer's list to compare with the guides; a correction changes
     the table and the golden files in one commit.
+  - Citation guidance, compared on 2026-12-05. **APA 7**: the APA Style pages "Missing Reference
+    Information" (with no author and no date, "Title. (n.d.). Source."), "Elements of Reference
+    List Entries" ("Include a retrieval date only if the work is unarchived and designed to change
+    over time. Most references do not include retrieval dates."; a title ending in a question mark
+    or exclamation point keeps that mark in place of the full stop) and "Webpage on a Website
+    References", read in the Internet Archive's copies of October and November 2026 because the
+    live site refuses automated requests. The dated row stands; the undated row loses "Retrieved
+    October 26, 2026, from", because a missing date does not call for a retrieval date. **Chicago
+    18**: the quick guide still asks for a sign-in, so library guides citing the 18th edition's
+    14.103 to 14.105 and 13.15 were read (Douglas College, Oberlin College, Purdue OWL). They match
+    the rows on the date (a publication date when there is one, else "Accessed" and the access
+    date before the URL) and on the full stop after the URL. A bibliography entry goes under a
+    named owner or sponsor, and the title comes first when there is none; a site known only by its
+    address names no owner, so the title now comes first and the address stands for the site's
+    name, as in APA and MLA. The table, the APA and Chicago t08 golden cases and the tests changed
+    together.
   - The maintainer's one-cent `scripts/publik-proof --search` run needs the app token and is
     left for the listing step; this module is built and tested on recorded and fake answers.
 - Decided before implementation, so the core, the shell, the interface and their tests agree:
@@ -420,7 +436,8 @@ report); flow tests with `FakeCapture` and `FakeTransport`; Vitest for the view.
 7. A recorded run with two Found and one Similar → summary "Found on the web: 2 of 8 checked
    sentences · Similar text: 1" and the expected marks.
 8. Citations: the six strings of scope 8 exactly; with the title `Are reefs dying?` no full stop is
-   added after it in any style; an access date in March gives `Mar.` in MLA and `March` elsewhere.
+   added after it in any style; an access date in March gives `Mar.` in MLA and `March` in
+   Chicago (APA gives no access date).
 9. 402 on the third search: two searches made before it, none after; "Stopped after 2 of 8 searches";
    exactly one link; nothing cached for the third.
 10. 502 on the fourth search: the other seven run; the fourth shows "nothing was charged"; Try again

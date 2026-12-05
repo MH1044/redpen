@@ -116,7 +116,7 @@
             "age": "3 days ago",
             "label": "similar",
             "strength_permille": 333,
-            "citation": "How fast do reefs grow? (n.d.). ocean.example.net. Retrieved October 26, 2026, from https://ocean.example.net/growth"
+            "citation": "How fast do reefs grow? (n.d.). ocean.example.net. https://ocean.example.net/growth"
           }
         ]
       },
@@ -153,7 +153,7 @@
             "age": null,
             "label": "similar",
             "strength_permille": 444,
-            "citation": "Storm damage in lagoons. (n.d.). weather.example.com. Retrieved October 26, 2026, from https://weather.example.com/storms/lagoons"
+            "citation": "Storm damage in lagoons. (n.d.). weather.example.com. https://weather.example.com/storms/lagoons"
           }
         ]
       },

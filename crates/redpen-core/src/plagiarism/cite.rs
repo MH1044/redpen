@@ -110,10 +110,9 @@ pub fn cite(r: &SearchResult, style: CitationStyle, accessed: Date) -> String {
     let published = r.age.as_deref().and_then(Date::parse);
     match (style, published) {
         (CitationStyle::Apa7, Some(d)) => format!("{title} ({}). {site}. {url}", d.apa()),
-        (CitationStyle::Apa7, None) => format!(
-            "{title} (n.d.). {site}. Retrieved {}, from {url}",
-            accessed.long()
-        ),
+        // APA gives a retrieval date only for a page designed to change over time and not
+        // archived; a missing date alone does not call for one.
+        (CitationStyle::Apa7, None) => format!("{title} (n.d.). {site}. {url}"),
         (CitationStyle::Mla9, published) => {
             let address = url
                 .strip_prefix("https://")
@@ -127,11 +126,13 @@ pub fn cite(r: &SearchResult, style: CitationStyle, accessed: Date) -> String {
                 accessed.mla()
             )
         }
+        // The title comes first: a site known only by its address names no owner or sponsor to
+        // list the entry under, so the address stands for the site's name, as in APA and MLA.
         (CitationStyle::Chicago18, Some(d)) => {
-            format!("{site}. \"{title}\" {}. {url}.", d.long())
+            format!("\"{title}\" {site}. {}. {url}.", d.long())
         }
         (CitationStyle::Chicago18, None) => {
-            format!("{site}. \"{title}\" Accessed {}. {url}.", accessed.long())
+            format!("\"{title}\" {site}. Accessed {}. {url}.", accessed.long())
         }
     }
 }
@@ -166,7 +167,7 @@ mod tests {
         );
         assert_eq!(
             cite(&undated, CitationStyle::Apa7, ACCESSED),
-            "Coral reefs of the world. (n.d.). example.org. Retrieved October 26, 2026, from https://www.example.org/reefs/coral"
+            "Coral reefs of the world. (n.d.). example.org. https://www.example.org/reefs/coral"
         );
         assert_eq!(
             cite(&dated, CitationStyle::Mla9, ACCESSED),
@@ -178,11 +179,11 @@ mod tests {
         );
         assert_eq!(
             cite(&dated, CitationStyle::Chicago18, ACCESSED),
-            "example.org. \"Coral reefs of the world.\" September 30, 2026. https://www.example.org/reefs/coral."
+            "\"Coral reefs of the world.\" example.org. September 30, 2026. https://www.example.org/reefs/coral."
         );
         assert_eq!(
             cite(&undated, CitationStyle::Chicago18, ACCESSED),
-            "example.org. \"Coral reefs of the world.\" Accessed October 26, 2026. https://www.example.org/reefs/coral."
+            "\"Coral reefs of the world.\" example.org. Accessed October 26, 2026. https://www.example.org/reefs/coral."
         );
     }
 
@@ -200,7 +201,7 @@ mod tests {
         );
         assert_eq!(
             cite(&r, CitationStyle::Chicago18, ACCESSED),
-            "example.org. \"Are reefs dying?\" September 30, 2026. https://www.example.org/reefs/coral."
+            "\"Are reefs dying?\" example.org. September 30, 2026. https://www.example.org/reefs/coral."
         );
         r.title = "Save the reefs!".into();
         assert!(cite(&r, CitationStyle::Apa7, ACCESSED).starts_with("Save the reefs! (2026"));
@@ -242,9 +243,7 @@ mod tests {
         };
         let undated = reefs(None);
         assert!(cite(&undated, CitationStyle::Mla9, march).ends_with("Accessed 9 Mar. 2027."));
-        assert!(
-            cite(&undated, CitationStyle::Apa7, march).contains("Retrieved March 9, 2027, from")
-        );
+        assert!(!cite(&undated, CitationStyle::Apa7, march).contains("March"));
         assert!(
             cite(&undated, CitationStyle::Chicago18, march).contains("Accessed March 9, 2027.")
         );

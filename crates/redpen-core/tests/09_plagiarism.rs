@@ -1402,7 +1402,7 @@ fn t08_the_six_strings_of_scope_8() {
         (
             "apa7",
             "Coral reefs of the world. (2026, September 30). example.org. https://www.example.org/reefs/coral",
-            "Coral reefs of the world. (n.d.). example.org. Retrieved October 26, 2026, from https://www.example.org/reefs/coral",
+            "Coral reefs of the world. (n.d.). example.org. https://www.example.org/reefs/coral",
         ),
         (
             "mla9",
@@ -1411,8 +1411,8 @@ fn t08_the_six_strings_of_scope_8() {
         ),
         (
             "chicago18",
-            "example.org. \"Coral reefs of the world.\" September 30, 2026. https://www.example.org/reefs/coral.",
-            "example.org. \"Coral reefs of the world.\" Accessed October 26, 2026. https://www.example.org/reefs/coral.",
+            "\"Coral reefs of the world.\" example.org. September 30, 2026. https://www.example.org/reefs/coral.",
+            "\"Coral reefs of the world.\" example.org. Accessed October 26, 2026. https://www.example.org/reefs/coral.",
         ),
     ] {
         assert_eq!(api::cite(&dated, style, TODAY), with_date, "{style}");
@@ -1447,7 +1447,7 @@ fn t08_a_title_ending_in_a_question_or_exclamation_mark_gets_no_full_stop() {
         assert_eq!(
             api::cite(&dated, "chicago18", TODAY),
             format!(
-                "example.org. \"{title}\" September 30, 2026. https://www.example.org/reefs/coral."
+                "\"{title}\" example.org. September 30, 2026. https://www.example.org/reefs/coral."
             )
         );
         for style in ["apa7", "mla9", "chicago18"] {
@@ -1460,11 +1460,11 @@ fn t08_a_title_ending_in_a_question_or_exclamation_mark_gets_no_full_stop() {
 }
 
 #[test]
-fn t08_an_access_date_in_march_is_mar_in_mla_and_march_elsewhere() {
+fn t08_an_access_date_in_march_is_mar_in_mla_and_march_in_chicago() {
     let undated = reefs("Coral reefs of the world", None);
     assert_eq!(
         api::cite(&undated, "apa7", "2026-03-05"),
-        "Coral reefs of the world. (n.d.). example.org. Retrieved March 5, 2026, from https://www.example.org/reefs/coral"
+        "Coral reefs of the world. (n.d.). example.org. https://www.example.org/reefs/coral"
     );
     assert_eq!(
         api::cite(&undated, "mla9", "2026-03-05"),
@@ -1472,7 +1472,7 @@ fn t08_an_access_date_in_march_is_mar_in_mla_and_march_elsewhere() {
     );
     assert_eq!(
         api::cite(&undated, "chicago18", "2026-03-05"),
-        "example.org. \"Coral reefs of the world.\" Accessed March 5, 2026. https://www.example.org/reefs/coral."
+        "\"Coral reefs of the world.\" example.org. Accessed March 5, 2026. https://www.example.org/reefs/coral."
     );
 }
 
@@ -1511,7 +1511,7 @@ fn t08_every_month_in_each_date_form() {
         assert_eq!(
             api::cite(&dated, "chicago18", &iso),
             format!(
-                "example.org. \"Coral reefs of the world.\" {long} 9, 2025. https://www.example.org/reefs/coral."
+                "\"Coral reefs of the world.\" example.org. {long} 9, 2025. https://www.example.org/reefs/coral."
             )
         );
     }
@@ -1533,7 +1533,7 @@ fn t08_mla_drops_the_scheme_and_the_site_loses_only_a_leading_www() {
     );
     assert_eq!(
         api::cite(&plain, "chicago18", TODAY),
-        "notes.example.org. \"Field notes.\" Accessed October 26, 2026. http://notes.example.org/www.html."
+        "\"Field notes.\" notes.example.org. Accessed October 26, 2026. http://notes.example.org/www.html."
     );
 }
 

@@ -106,7 +106,7 @@
             "age": "2026-09-30",
             "label": "found",
             "strength_permille": 1000,
-            "citation": "example.org. \"Coral reefs of the world.\" September 30, 2026. https://www.example.org/reefs/coral."
+            "citation": "\"Coral reefs of the world.\" example.org. September 30, 2026. https://www.example.org/reefs/coral."
           },
           {
             "result_id": "p2",
@@ -116,7 +116,7 @@
             "age": "3 days ago",
             "label": "similar",
             "strength_permille": 333,
-            "citation": "ocean.example.net. \"How fast do reefs grow?\" Accessed October 26, 2026. https://ocean.example.net/growth."
+            "citation": "\"How fast do reefs grow?\" ocean.example.net. Accessed October 26, 2026. https://ocean.example.net/growth."
           }
         ]
       },
@@ -153,7 +153,7 @@
             "age": null,
             "label": "similar",
             "strength_permille": 444,
-            "citation": "weather.example.com. \"Storm damage in lagoons.\" Accessed October 26, 2026. https://weather.example.com/storms/lagoons."
+            "citation": "\"Storm damage in lagoons.\" weather.example.com. Accessed October 26, 2026. https://weather.example.com/storms/lagoons."
           }
         ]
       },
@@ -190,7 +190,7 @@
             "age": "2025-03-04",
             "label": "found",
             "strength_permille": 625,
-            "citation": "reefwatch.example. \"Bleaching explained.\" March 4, 2025. https://www.reefwatch.example/bleaching."
+            "citation": "\"Bleaching explained.\" reefwatch.example. March 4, 2025. https://www.reefwatch.example/bleaching."
           }
         ]
       },

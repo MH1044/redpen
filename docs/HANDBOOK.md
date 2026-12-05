@@ -819,11 +819,10 @@ For a page titled "Coral reefs of the world" at `https://www.example.org/reefs/c
 |---|---|
 | APA 7 | Coral reefs of the world. (2026, September 30). example.org. https://www.example.org/reefs/coral |
 | MLA 9 | "Coral reefs of the world." example.org, 30 Sept. 2026, www.example.org/reefs/coral. Accessed 26 Oct. 2026. |
-| Chicago 18 | example.org. "Coral reefs of the world." September 30, 2026. https://www.example.org/reefs/coral. |
+| Chicago 18 | "Coral reefs of the world." example.org. September 30, 2026. https://www.example.org/reefs/coral. |
 
-When the search gave no date, APA writes "(n.d.)" and "Retrieved October 26, 2026, from" before
-the address, MLA leaves the date out, and Chicago writes "Accessed October 26, 2026." in its
-place. A citation is built from the search result alone, so check the title and the date against
+When the search gave no date, APA writes "(n.d.)" in its place, MLA leaves the date out, and
+Chicago writes "Accessed October 26, 2026." in its place. A citation is built from the search result alone, so check the title and the date against
 the page.
 
 The last line says who searched and what it cost: "Searched with publik API · 8 searches · $0.08 ·
