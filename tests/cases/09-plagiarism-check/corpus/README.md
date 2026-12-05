@@ -34,7 +34,7 @@ The ebook number is Project Gutenberg's (`https://www.gutenberg.org/ebooks/<numb
 | e03 | Moby-Dick; or, The Whale, chapters 1 and 12 | Herman Melville, 1851 | Project Gutenberg ebook 2701 |
 | e04 | A Tale of Two Cities, book 1 chapters 3 and 5, book 3 chapter 15 | Charles Dickens, 1859 | Project Gutenberg ebook 98 |
 | e05 | Walden, "Economy", "Where I Lived, and What I Lived For" and "Conclusion" | Henry David Thoreau, 1854 | Project Gutenberg ebook 205 |
-| e06 | Frankenstein; or, The Modern Prometheus, chapters 5 and 23 | Mary Shelley, 1818 | Project Gutenberg ebook 84 |
+| e06 | Frankenstein; or, The Modern Prometheus, chapters 5 and 23 | Mary Shelley, 1818 | Project Gutenberg ebook 84 (Shelley's revised text of 1831) |
 | e07 | An Inquiry into the Nature and Causes of the Wealth of Nations, book 1 chapters 1, 2, 5 and 10 | Adam Smith, 1776 | Project Gutenberg ebook 3300 |
 | e08 | On Liberty, chapters 1, 2 and 3 | John Stuart Mill, 1859 | Project Gutenberg ebook 34901 |
 | e09 | "Self-Reliance", in Essays: First Series | Ralph Waldo Emerson, 1841 | Project Gutenberg ebook 2944 |
@@ -46,9 +46,11 @@ because a sentence inside quotation marks is reported as "Quoted, not checked" a
 searched.
 
 The four sentences of e10 were compared with the National Archives' transcription on 2026-12-03
-and match it exactly. The Project Gutenberg texts could not be downloaded on that date, so the
-quoted sentences of e01 to e09 are still to be compared with their texts, word for word, before
-the gate's first paid run; a sentence that differs is corrected here first.
+and match it exactly. The 36 quoted sentences of e01 to e09 were compared with the Project
+Gutenberg plain-text files (`https://www.gutenberg.org/cache/epub/<number>/pg<number>.txt`) on
+2026-12-05: each occurs exactly once in its book, character for character once line breaks are
+read as spaces, curly apostrophes and dashes included, and each starts and ends where a sentence
+of the source does.
 
 ## Changing it
 
