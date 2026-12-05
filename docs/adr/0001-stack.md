@@ -8,9 +8,12 @@
 Redpen is a resident tray app that must start with the OS, stay small, react to a global hotkey
 within a few hundred milliseconds, read and replace a selection in any other app, and keep a
 per-install API key out of the interface. The checking must be local, fast and private: Harper
-(`harper-core`, Apache-2.0) is a Rust library that lints English in well under 50 ms for a
-thousand words. The logic that matters (checking, rewriting, validation, redaction, the money
-path, plagiarism matching) must be testable without a window or a display, on both CI runners.
+(`harper-core`, Apache-2.0) is a Rust library that lints English in a fraction of a second (under
+50 ms for a thousand words was the figure at planning; Harper 3.0.0, measured on 2026-12-05, takes
+about 125 ms for a new thousand-word text of ordinary prose and 25 ms to check it again, and the
+`check-speed` gate allows 150 ms). The logic that matters (checking, rewriting, validation,
+redaction, the money path, plagiarism matching) must be testable without a window or a display,
+on both CI runners.
 
 ## Decision
 

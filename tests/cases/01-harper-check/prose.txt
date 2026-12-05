@@ -1,0 +1,44 @@
+Hi everyone,
+
+Thanks for coming to yesterday's planning meeting. I wanted to send a short summary while the details are still fresh, so that the people who could not make it know where things stand. We agreed to move the launch of the new booking page to the second week of March. The design is nearly finished, but the payment form still needs another round of testing, and we would rather wait two weeks than open a page that loses orders. Priya will share the updated timeline on Friday, and she has asked each team to tell her by Thursday if anything in it looks unrealistic.
+
+The main open question is the confirmation email. At the moment customers recieve two messages within a minute of each other, one from the booking system and one from the payment provider. Several people have written in to ask whether they were charged twice. We looked at three options: turning off the provider's message, merging the two into one, or adding a line to ours that explains the second one. Merging them is the cleanest answer, but it depends on the provider's settings, and nobody in the room knew whether that is possible. Tom offered to find out and report back next week.
+
+We also talked about the help pages. Most of them were written before the last redesign, and some of the screenshots no longer match what people see. Rather than rewrite everything at once, we will start with the ten pages that get the most visits and work down the list. If you notice a page that is badly out of date, please add it to the shared document so that it can be moved up.
+
+Finally, a reminder that the office will be closed on the Monday after the launch. Please make sure that anything urgent is handed over before then.
+
+Best wishes,
+Sam
+
+Report on the first year of the community garden
+
+The garden opened in April last year on a strip of land behind the library that had been empty for almost a decade. The council agreed to lease it to the residents' association for a small fee, on the condition that the site stay open to the public during daylight hours. Volunteers cleared the rubbish, built twelve raised beds from reclaimed timber and laid a gravel path wide enough for a wheelchair.
+
+Interest was higher than anyone expected. All twelve beds were taken within a fortnight, and by the summer there was a waiting list of more than thirty households. To make room for more people, the committee divided four of the larger beds into halves and set aside a shared bed for herbs that anyone may pick. Its been popular with families who do not have the time to look after a plot of their own.
+
+The harvest was modest but encouraging. Beans, courgettes and salad leaves did well, while tomatoes struggled in the cool, wet weeks of July. Two workshops on composting and seed saving drew alot of visitors, and the local school now brings a class to the garden once a fortnight. The children have planted a row of sunflowers along the fence, which has done more to make the place feel welcome than any sign.
+
+There were problems as well. The water butts ran dry in August, and volunteers had to carry water from the library in buckets for three weeks. A few tools went missing from the shed, and one bed was damaged by a fox. The committee has applied for a small grant to install a second water tank and a lock that members can open with a code.
+
+For the coming year, the main goals are to shorten the waiting list, to keep the shared bed going, and to hold at least one event each season that brings in people who have never visited. The committee would definately welcome new volunteers, especially anyone with experience of carpentry or fundraising.
+
+How to repot a house plant
+
+Most house plants need a larger pot every year or two, once their roots begin to fill the old one. The best time to do it is in spring, when the plant is starting to grow again and will recover quickly. You will need a pot that is a few centimetres wider than the current one, some fresh compost suited to the plant, and a sheet of newspaper to keep the table clean.
+
+Water the plant an hour before you start, so that the root ball holds together. Turn the pot on its side, support the base of the stems with one hand and ease the plant out with the other. If it will not come free, run a blunt knife around the inside of the pot. Gently loosen the outer roots with your fingers and cut away any that are dark or soft.
+
+Put a layer of compost in the bottom of the new pot, set the plant on it so that the top of the root ball sits just below the rim, and fill the gap around the sides. Press the compost down lightly, but do not pack it hard. Water the plant well and let the extra water drain away. Keep it out of direct sun for a week while it settles, and wait a month before you feed it. Plants that are moved too often could of been left alone, so resist the urge to repot every season.
+
+What I learned from a year of writing every morning
+
+Last January I decided to write for twenty minutes every morning before looking at my phone. I did not have a project in mind. I simply wanted to find out what would happen if I made the habit more important than the result. I missed some days, especially in the dark weeks of winter, but I kept going for the whole year, and I want to write down what I noticed while it is still clear in my mind.
+
+The first thing I learned is that the hardest part is the first sentence. Once I had written anything at all, even a complaint about the weather, the next sentence came more easily, and by the end of the twenty minutes I usually had more to say than time to say it. On the days I sat waiting for a good idea, nothing came.
+
+The second thing is that the the quality of a page has little to do with how I feel while writing it. Some of the pages I liked least at the time read well a month later, and some that felt brilliant turned out to be muddled. I stopped judging the work on the day and started reading it back once a week instead.
+
+The third thing is that a small habit spreads. Because I was already at the table with a cup of tea, I began to read a few pages of a book afterwards, and I started keeping a seperate notebook for things I wanted to look up. None of this was planned. It grew out of the time I had protected for writing.
+
+I do not know whether any of these pages will become anything larger. Many of my friends have asked if I am writing a novel, and there faces fall a little when I say no. But I have a clearer head in the mornings, a better memory for the books I read, and a pile of notebooks that remind me of what I was thinking about on an ordinary Tuesday in May. That feels like enough to keep going for another year.

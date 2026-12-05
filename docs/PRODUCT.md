@@ -176,7 +176,7 @@ shows whether Ollama runs and which model it picked; Try again.
 |---|---|---|
 | Time to first useful result | a check within 60 s of first launch, no account, key or download | manual checklist |
 | Popup latency | ≤ 300 ms p95 from hotkey to findings for 300 words | Windows integration test (module 05/06) |
-| Check speed | ≤ 50 ms for 1,000 words, release build | core benchmark (module 01) |
+| Check speed | ≤ 150 ms for a new 1,000-word text of ordinary prose, release build | `scripts/gates check-speed` (module 01) |
 | Capture success | 10 of 10 apps in the manual checklist | manual checklist per release |
 | Clipboard restored | every run, for text, HTML and image | Windows integration test (module 05) |
 | Fix grammar restraint | median edit ratio ≤ 0.15 on the corpus; guard warnings on ≤ 5% of correct fixes | `scripts/gates eval-rewrite` (module 04); thresholds confirmed on the first run |

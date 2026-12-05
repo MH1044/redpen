@@ -191,6 +191,17 @@ JSON output of a finding:
     ordinary prose. Whether to keep 50 ms for a new text, gate the re-check figure, or time a
     less error-dense text is the maintainer's decision; the gate stays at 50 ms on the new-text
     figure until then.
+  - **The check-speed target, decided on 2026-12-05.** Timing ordinary prose was chosen over
+    gating the re-check figure or keeping 50 ms. The gate now times the first 1,000 words of
+    `tests/cases/01-harper-check/prose.txt`, about 1,270 words of ordinary prose written for this
+    repository (an email, a short report, instructions and an essay, with eight everyday slips),
+    checked as written, line breaks included. Measured on a release build, Windows 11 x64: check-speed
+    median 123.9 ms and 128.7 ms for a new text (14 findings), and 23.6 ms and 25.7 ms checking it
+    again; the same build gives 82 ms for the corpus text. Ordinary prose is slower than the
+    error-dense corpus, so the time follows the length and structure of the sentences, not the
+    number of errors. The limit is 150 ms for a new text, about a fifth above the measured figure.
+    The popup's own target (300 words, p95 300 ms from the hotkey to the findings) is unchanged and
+    passes in CI.
   - **Dependencies.** `harper-core` 3.0.0 brings `harper-brill`, `harper-pos-utils` (with the Burn
     machine-learning framework for its chunker) and `harper-thesaurus`, about 340 crates in all
     (`Cargo.lock` grew from 444 to 785 packages), every one passing `deny.toml`. A cold build takes
@@ -232,7 +243,7 @@ recorded in `REFERENCE.md` (Harper's own linter at the pinned version), never fr
 13. 20,000 characters → findings; 20,001 → `TooLong` with its message (exit 2 from the CLI).
 14. `redpen check` on an empty file → `{"findings": []}`, exit 0.
 15. `scripts/gates.sh check-speed` reports the median for a 1,000-word text; the first run records
-    it in Design notes and fails above 50 ms.
+    it in Design notes and fails above 150 ms (50 ms on the corpus text until 2026-12-05).
 
 ## Status
 

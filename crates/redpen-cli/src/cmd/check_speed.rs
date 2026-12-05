@@ -1,12 +1,14 @@
 //! `redpen check-speed [--dialect D] [--runs N] FILE`: the measurement behind the `check-speed`
 //! gate (docs/TESTING.md §4), run by `scripts/gates.sh check-speed` on a release build.
 //!
-//! FILE is the module 01 corpus (`corpus.jsonl`, one sentence per line in its `text` field) or
-//! any plain text file. Its sentences are joined, repeated as needed, into a text of exactly
-//! 1,000 words (UAX #29 words, the count Redpen uses everywhere). One untimed check loads the
-//! dictionary; then each run builds a fresh checker, untimed, and times one check of the text,
-//! so no run is served from the previous run's cache: that is the wait for a new selection. The
-//! gated figure is the median of those runs; above 50 ms the gate fails with exit code 1.
+//! FILE is a plain text file, which is checked as it is written (the gate times the ordinary prose
+//! of `tests/cases/01-harper-check/prose.txt`), or the module 01 corpus (`corpus.jsonl`, one
+//! sentence per line in its `text` field, joined by spaces). Either is repeated as needed and cut
+//! into a text of exactly 1,000 words (UAX #29 words, the count Redpen uses everywhere). One
+//! untimed check loads the dictionary; then each run builds a fresh checker, untimed, and times
+//! one check of the text, so no run is served from the previous run's cache: that is the wait for
+//! a new selection. The gated figure is the median of those runs; above 150 ms the gate fails
+//! with exit code 1.
 //!
 //! For information it also reports `recheck_median_us`: the same text checked again on one
 //! checker, where Harper's per-chunk cache serves the unchanged text, as when the popup checks a
@@ -32,7 +34,7 @@ pub const WORDS: usize = 1_000;
 /// Checks timed when `--runs` is not given.
 pub const RUNS: usize = 10;
 /// The gate's limit for the median check (docs/TESTING.md §4).
-pub const LIMIT: Duration = Duration::from_millis(50);
+pub const LIMIT: Duration = Duration::from_millis(150);
 
 /// What the gate prints: one line of JSON, times in whole microseconds.
 #[derive(Debug, Serialize)]
@@ -125,7 +127,7 @@ fn measure(args: &[String]) -> Result<Report, Failure> {
     })
 }
 
-/// Whether a median check passes the gate: at most [`LIMIT`], so the gate fails above 50 ms.
+/// Whether a median check passes the gate: at most [`LIMIT`], so the gate fails above 150 ms.
 fn passes(median: Duration) -> bool {
     median <= LIMIT
 }
@@ -297,16 +299,18 @@ mod tests {
         assert_eq!(median(&mut [ms(4), ms(1), ms(2), ms(10)]), ms(3));
     }
 
-    // Acceptance test 15: the gate fails above 50 ms (docs/TESTING.md §4: at most 50 ms passes).
+    // Acceptance test 15: the gate fails above 150 ms (docs/TESTING.md §4: at most 150 ms
+    // passes). The limit was 50 ms until 2026-12-05 (module 01's Design notes).
     #[test]
-    fn the_gate_fails_above_fifty_milliseconds() {
-        assert_eq!(LIMIT, Duration::from_millis(50));
+    fn the_gate_fails_above_150_milliseconds() {
+        assert_eq!(LIMIT, Duration::from_millis(150));
         assert!(passes(Duration::ZERO));
-        assert!(passes(Duration::from_millis(50)));
+        assert!(passes(Duration::from_micros(125_000)));
+        assert!(passes(Duration::from_millis(150)));
         assert!(!passes(
-            Duration::from_millis(50) + Duration::from_micros(1)
+            Duration::from_millis(150) + Duration::from_micros(1)
         ));
-        assert!(!passes(Duration::from_micros(71_300)));
+        assert!(!passes(Duration::from_micros(285_700)));
     }
 
     #[test]

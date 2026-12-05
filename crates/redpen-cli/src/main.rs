@@ -273,12 +273,12 @@ mod tests {
         assert_eq!(value["gate"], "check-speed");
         assert_eq!(value["words"], 1_000);
         assert_eq!(value["runs"], 3);
-        assert_eq!(value["limit_us"], 50_000);
+        assert_eq!(value["limit_us"], 150_000);
         let pass = value["pass"].as_bool().unwrap();
         assert_eq!(code, if pass { 0 } else { 1 });
         assert!(err.starts_with("check-speed: median "), "{err}");
         assert!(
-            err.contains("over 3 checks of a 1000-word text (limit 50 ms)"),
+            err.contains("over 3 checks of a 1000-word text (limit 150 ms)"),
             "{err}"
         );
     }

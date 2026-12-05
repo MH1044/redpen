@@ -1,9 +1,10 @@
 # Quality gates (docs/TESTING.md §4) for Windows PowerShell 5.1: the same gates as
 # scripts/gates.sh. powershell -File scripts/gates.ps1 <gate> [options]
 #
-#   check-speed   free. Builds the release `redpen` and times Harper on a 1,000-word text made
-#                 from the module 01 corpus: the median of 10 checks, each on a fresh checker so
-#                 no run reuses the last one's cache. Exits 1 when the median is above 50 ms.
+#   check-speed   free. Builds the release `redpen` and times Harper on the first 1,000 words of
+#                 the module 01 prose.txt, ordinary prose: the median of 10 checks, each on a fresh
+#                 checker so no run reuses the last one's cache. Exits 1 when the median is above
+#                 150 ms.
 #                 Options are passed on, e.g. `--runs 20` or `--dialect british`.
 #
 #   eval-rewrite  spends money (about $0.44 on publik API; the maintainer's to run). Fix grammar
@@ -45,7 +46,7 @@ function Show-Usage {
 
 switch -Exact ($Gate) {
     'check-speed' {
-        $arguments = @('run', '--release', '-q', '-p', 'redpen-cli', '--', 'check-speed') + $Options + @('tests/cases/01-harper-check/corpus.jsonl')
+        $arguments = @('run', '--release', '-q', '-p', 'redpen-cli', '--', 'check-speed') + $Options + @('tests/cases/01-harper-check/prose.txt')
         & cargo @arguments
         exit $LASTEXITCODE
     }

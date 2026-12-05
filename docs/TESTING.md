@@ -108,7 +108,7 @@ ask y/N, and after the first call print the measured cost per call.
 | Gate | Measures | Threshold | Cost |
 |---|---|---|---|
 | `eval-rewrite` | Fix grammar on 100 corpus sentences: median edit ratio, guard warnings on correct fixes; 40 paragraphs × 5 actions: language keeping | median ≤ 0.15; warnings ≤ 5%; keeping ≥ 98%; the first run confirms or sets them (module 04) | about 100 × $0.0002 + 200 × $0.0021 = $0.44 |
-| `check-speed` | median of 10 checks of a 1,000-word corpus text, release build | ≤ 50 ms (module 01) | free |
+| `check-speed` | median of 10 checks of a new 1,000-word text of ordinary prose (`tests/cases/01-harper-check/prose.txt`), release build; checking it again is reported too | ≤ 150 ms (module 01; 50 ms until 2026-12-05) | free |
 | `eval-plagiarism` | 10 essays in `tests/cases/09-plagiarism-check/corpus/`, each mixing sentences written for this repository (CC0) with sentences quoted from public-domain works (Project Gutenberg texts of works out of copyright, United States federal government pages), each source named in the corpus README: quoted sentences labelled Found or Similar, original ones not | copied found ≥ 80%; original flagged ≤ 10% (module 09; the first run confirms or sets them) | at most 10 × 8 searches = $0.80 on publik API |
 
 Scaled-down version in `verify`: the guard and edit ratio over the recorded corpus answers.

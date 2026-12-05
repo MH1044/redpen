@@ -1116,7 +1116,8 @@ fn t14_empty_text_has_no_findings() {
 
 // Bullet 15: the `check-speed` gate exists in both gate scripts, and its first run's median is
 // recorded in the spec's Design notes. The timing itself (median of 10 checks of a 1,000-word
-// text in a release build, at most 50 ms) is the gate's, run outside the test suite.
+// text of ordinary prose in a release build, at most 150 ms) is the gate's, run outside the test
+// suite.
 #[test]
 fn t15_check_speed_gate_is_wired_and_recorded() {
     let root = repo_root();

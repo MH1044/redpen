@@ -192,7 +192,8 @@ cargo build -p redpen-os --bin redpen-testwin
 REDPEN_DESKTOP_TESTS=1 REDPEN_TESTWIN="$PWD/target/debug/redpen-testwin.exe" cargo test --release -p redpen-app --test 06_hotkeys t17 -- --test-threads=1
 ```
 
-The free speed gate times Harper on a 1,000-word text from a release build (`docs/TESTING.md` §4):
+The free speed gate times Harper on 1,000 words of ordinary prose from a release build, at most
+150 ms for a new text (`docs/TESTING.md` §4):
 
 ```sh
 sh scripts/gates.sh check-speed
