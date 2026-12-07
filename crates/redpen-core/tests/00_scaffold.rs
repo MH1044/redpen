@@ -263,7 +263,7 @@ fn t13_documents_and_adrs_exist() {
         })
         .collect();
     adr_files.sort();
-    assert_eq!(adr_files.len(), 10, "ADR files: {adr_files:?}");
+    assert_eq!(adr_files.len(), 11, "ADR files: {adr_files:?}");
     for (i, name) in adr_files.iter().enumerate() {
         assert!(
             name.starts_with(&format!("{:04}-", i + 1)),
@@ -278,11 +278,11 @@ fn t13_documents_and_adrs_exist() {
             .lines()
             .find(|line| line.contains("Status:"))
             .unwrap_or_else(|| panic!("{name} has no Status: line"));
-        // 0005 is superseded by 0010; 0007 (name and slug) waits for the maintainer; the rest are
-        // decided.
+        // 0005 is superseded by 0010 and 0010 by 0011; the rest are decided (0007, the name and
+        // slug, since the maintainer confirmed them on 2026-12-05).
         let expected = match i + 1 {
             5 => "Superseded by ADR-0010",
-            7 => "Proposed",
+            10 => "Superseded by ADR-0011",
             _ => "Accepted",
         };
         assert!(

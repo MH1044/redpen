@@ -1,6 +1,6 @@
 # ADR-0007: Name and slug: Redpen, `redpen`
 
-- **Status:** Proposed (the maintainer decides at module 03, before listing)
+- **Status:** Accepted (the maintainer confirmed on 2026-12-05 that the name and slug are free on Publik)
 - **Date:** 2026-10-27
 
 ## Context
@@ -14,10 +14,10 @@ is created.
 
 ## Decision
 
-Proposed: the product is called Redpen and its slug is `redpen`; the binaries are `redpen` and
+The product is called Redpen and its slug is `redpen`; the binaries are `redpen` and
 `redpen-app`, the directories `Redpen` (Windows) and `redpen` (Linux), and the Publik credential
-`redpen.json`. The maintainer confirms the name is free, or chooses another, at module 03, before
-the listing is created. Until then the names stay as planned and the live Publik path waits.
+`redpen.json`. The maintainer confirmed on 2026-12-05 that the name and slug are free on Publik,
+before the listing is created.
 
 ## Consequences
 

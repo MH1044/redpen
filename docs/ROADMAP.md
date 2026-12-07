@@ -13,6 +13,7 @@
 | 08 | dictionary-styles-and-languages | Personal dictionary in Harper and Settings, import and export, rewrite style presets, languages | interface and core | 01, 04, 06 | Done (2026-12-02) |
 | 09 | plagiarism-check | Up to 8 exact-phrase web searches per check, snippet matching on this computer, sources and citations | load-bearing (privacy, money path) | 03, 04, 06 | Done (2026-12-03) |
 | 10 | packaging-and-release | Installers for Windows and Linux, autostart, update check, tag-driven release, listing update | process | all | Done (2026-12-03) |
+| 11 | publik-sign-in-and-usage | Sign in with publik at start-up, usage counting, Publik's 402 flow inside the app, use shown as a share (ADR-0011) | load-bearing (privacy, money path) | 03, 06, 09, 10 | Planned |
 
 **Ordering.** Module 00 is the scaffold and proves the tooling. Harper checking (01) comes first
 because it is the free, local half of the product and needs nothing else. The provider layer (02)

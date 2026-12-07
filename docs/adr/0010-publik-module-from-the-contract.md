@@ -1,6 +1,6 @@
 # ADR-0010: Publik module written from the contract, without a sign-in gate or usage telemetry
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR-0011
 - **Date:** 2026-11-13
 - **Supersedes:** ADR-0005
 
