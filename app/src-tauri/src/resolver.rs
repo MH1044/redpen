@@ -6,8 +6,11 @@
 //! - **Your own key**: `resolve_provider(Some(own key))` when the key, address and model are
 //!   saved; otherwise `NotConfigured`. A choice of the own key never falls through to publik
 //!   API, so nothing is sent to a provider the user did not choose.
-//! - **publik API**, or no choice yet: `resolve_provider(None)`, which tries `PUBLIK_API_KEY`,
-//!   then the credential file, then gives `NeedsConsent` (the consent view).
+//! - **publik API**: `resolve_provider(None)`, which tries `PUBLIK_API_KEY`, then the credential
+//!   file, then gives `NeedsConsent` (the consent view).
+//! - **No choice yet**: `NeedsConsent`, whatever credential exists (module 11, Scope 8): the
+//!   sign-in gate leaves a credential on every computer, and selected text still leaves only
+//!   after the consent view at the first AI action.
 //!
 //! On publik API the provider's `chat_model` is `publik-balanced`, the default tier; a feature's
 //! call sends `publik_tier(feature, &resolver.tier_context())`, whose claim state comes from the
@@ -93,10 +96,11 @@ impl ProviderResolver for RedpenResolver {
                     _ => Err(AiError::NotConfigured),
                 }
             }
-            Some(ChatChoice::Publik) | None => match self.options.resolve(None) {
+            Some(ChatChoice::Publik) => match self.options.resolve(None) {
                 Resolution::Env(c) | Resolution::File(c) => Ok(c.provider(PUBLIK_BALANCED)),
                 Resolution::OwnKey(_) | Resolution::NeedsConsent => Err(AiError::NeedsConsent),
             },
+            None => Err(AiError::NeedsConsent),
         }
     }
 
@@ -233,21 +237,29 @@ mod tests {
     }
 
     #[test]
-    fn publik_or_no_choice_resolves_env_then_file_then_consent() {
-        for chat in [Some(ChatChoice::Publik), None] {
-            let mut f = fixture(chat);
-            // An own key saved while publik API is chosen stays unused.
-            save_own_key(&f);
-            assert_eq!(resolver(&f).chat().unwrap_err(), AiError::NeedsConsent);
-            write_credential(&f, ClaimState::Anonymous);
-            let p = resolver(&f).chat().unwrap();
-            assert_eq!(p.kind, ProviderKind::Publik);
-            assert_eq!(p.chat_model, "publik-balanced");
-            assert_eq!(p.key.unwrap().expose_secret(), "pk_live_a");
-            f.options.env = env_key;
-            let p = resolver(&f).chat().unwrap();
-            assert_eq!(p.key.unwrap().expose_secret(), "pk_live_env");
-        }
+    fn publik_resolves_env_then_file_then_consent() {
+        let mut f = fixture(Some(ChatChoice::Publik));
+        // An own key saved while publik API is chosen stays unused.
+        save_own_key(&f);
+        assert_eq!(resolver(&f).chat().unwrap_err(), AiError::NeedsConsent);
+        write_credential(&f, ClaimState::Anonymous);
+        let p = resolver(&f).chat().unwrap();
+        assert_eq!(p.kind, ProviderKind::Publik);
+        assert_eq!(p.chat_model, "publik-balanced");
+        assert_eq!(p.key.unwrap().expose_secret(), "pk_live_a");
+        f.options.env = env_key;
+        let p = resolver(&f).chat().unwrap();
+        assert_eq!(p.key.unwrap().expose_secret(), "pk_live_env");
+    }
+
+    #[test]
+    fn no_choice_yet_needs_consent_whatever_credential_exists() {
+        let mut f = fixture(None);
+        assert_eq!(resolver(&f).chat().unwrap_err(), AiError::NeedsConsent);
+        write_credential(&f, ClaimState::Claimed);
+        assert_eq!(resolver(&f).chat().unwrap_err(), AiError::NeedsConsent);
+        f.options.env = env_key;
+        assert_eq!(resolver(&f).chat().unwrap_err(), AiError::NeedsConsent);
     }
 
     #[test]

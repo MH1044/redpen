@@ -262,7 +262,6 @@ kbd {
 }
 
 .consent,
-.first-run,
 .error-card,
 .provider {
   margin: 0.6rem 0;
@@ -279,8 +278,34 @@ kbd {
   color: var(--muted);
 }
 
-.balance {
+/* publik use, as a share (module 11). */
+.use {
   font-weight: 600;
+}
+
+/* publik's plan offer after a 402 (module 11). */
+.plan-offer h3 {
+  font-size: 0.95em;
+  margin: 0.6rem 0 0.2rem;
+}
+
+.plan-offer .features {
+  margin: 0.2rem 0 0.4rem;
+  padding-left: 1.2rem;
+}
+
+/* Sign in with publik, the window Redpen opens with (module 11). */
+.gate {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: calc(100vh - 3rem);
+  text-align: center;
+}
+
+.gate .buttons {
+  justify-content: center;
+  margin-top: 1rem;
 }
 
 /* Settings. */

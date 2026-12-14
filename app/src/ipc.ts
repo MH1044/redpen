@@ -52,12 +52,20 @@ export const COMMANDS = [
   'copy_link',
   'open_result',
   'about_info',
+  'gate_view',
+  'gate_sign_in',
+  'gate_retry',
+  'quit_app',
+  'usage_counting_get',
+  'usage_counting_set',
 ] as const
 
 export type Command = (typeof COMMANDS)[number]
 
 /** The event the shell sends when the publik status changes; its payload is `PublikStatus | null`. */
 export const STATUS_EVENT = 'status://publik'
+/** The event that tells the gate window which screen to show; its payload is a `GateView`. */
+export const GATE_VIEW_EVENT = 'gate://view'
 /** The event that tells the popup to show a session, or why the capture stopped. */
 export const POPUP_OPEN_EVENT = 'popup://open'
 /** The event that tells an open Settings window which tab (and section) to show. */
@@ -86,23 +94,26 @@ export type ClaimState = 'anonymous' | 'claimed'
 export type ChatChoice = 'publik' | 'own_key' | 'local'
 export type SearchChoice = 'publik' | 'own_key'
 export type RewriteQuality = 'standard' | 'best'
-/** The links `openAccountLink` can open: a kind, never a URL. */
-export type LinkKind = 'claim' | 'add_credit' | 'top_up'
+/**
+ * The links `openAccountLink` can open: a kind, never a URL. `plan` (**Get a plan** after a 402)
+ * shows the plan page in Redpen's sign-in window and resolves once that window has closed.
+ */
+export type LinkKind = 'claim' | 'add_credit' | 'top_up' | 'plan'
 
-/** The publik status, as `status.json` holds it (docs/ARCHITECTURE.md §4). */
+/**
+ * What a window knows about publik API: the claim state, the flags and the use line ("82% of your
+ * plan left · 40% prepaid left"). The shell sends no key and no amount of money (module 11), and
+ * no window shows a field it does not name here.
+ */
 export interface PublikStatus {
   provider: 'publik'
   claim_state: ClaimState
-  balance_micros: number
-  last_charge_micros: number | null
-  last_request_id: string | null
-  starter_remaining_micros: number
-  week_used_micros: number
-  week_budget_micros: number | null
-  week_resets_at: string | null
   needs_credit: boolean
   disconnected: boolean
+  use_line?: string | null
   updated_at_ms: number
+  /** Any other field is ignored. */
+  [field: string]: unknown
 }
 
 /** The consent view's title, data-path sentence and disclosure, shown verbatim. */
@@ -113,21 +124,40 @@ export interface ConsentInfo {
   disclosure_version: number
 }
 
-/** What Continue with publik API returns: the first-run card, and whether the pending action runs. */
+/** What Continue with publik API returns: the status, and that the pending action runs now. */
 export interface ConnectOutcome {
   status: PublikStatus
   run_pending: boolean
-  balance_line: string
+  use_line: string | null
   cost_sentence: string
   claim_url: string
   claim_state: ClaimState
 }
 
-/** The chosen AI provider and, while publik API is set up, its status and balance line. */
+/**
+ * A 402's fields (module 11): `error.message`, the single `top_up_url`, and the plan offer:
+ * `plan_embed_url` or `embed_url` (Get a plan, shown inside Redpen), `why` and `features`.
+ */
+export interface CreditOffer {
+  kind: string
+  message: string
+  top_up_url?: string | null
+  plan_embed_url?: string
+  embed_url?: string
+  why?: string
+  features?: string[]
+  [field: string]: unknown
+}
+
+/**
+ * The chosen AI provider and, while publik API is set up, its status and use line; while a 402
+ * stands, its plan offer (`credit`).
+ */
 export interface ProviderStatus {
   chat: ChatChoice | null
   publik: PublikStatus | null
-  balance_line: string | null
+  use_line: string | null
+  credit?: CreditOffer
 }
 
 /** A command's error: `{kind, message}` plus the error's own fields (such as `top_up_url`). */
@@ -167,9 +197,60 @@ export function providerStatus(): Promise<ProviderStatus> {
   return invoke<ProviderStatus>('provider_status')
 }
 
-/** Opens the claim, add-credit or top-up link in the system browser. */
+/**
+ * Opens the claim, add-credit or top-up link in the system browser; `plan` shows the plan page in
+ * Redpen's sign-in window and resolves once it has closed and the wallet was read again.
+ */
 export function openAccountLink(kind: LinkKind): Promise<void> {
   return invoke<void>('open_account_link', { kind })
+}
+
+// Sign in with publik (module 11).
+
+/** The gate window's screen. */
+export type GateView =
+  | { screen: 'checking' }
+  | { screen: 'sign_in' }
+  | { screen: 'signing_in' }
+  | { screen: 'unreachable' }
+  | { screen: 'failed'; message: string }
+
+/** The gate's screen now. */
+export function gateView(): Promise<GateView> {
+  return invoke<GateView>('gate_view')
+}
+
+/** **Sign in with publik**: publik's sign-in page in Redpen's sign-in window. */
+export function gateSignIn(): Promise<void> {
+  return invoke<void>('gate_sign_in')
+}
+
+/** **Retry**: the gate again from the start. */
+export function gateRetry(): Promise<void> {
+  return invoke<void>('gate_retry')
+}
+
+/** **Quit Redpen**. */
+export function quitApp(): Promise<void> {
+  return invoke<void>('quit_app')
+}
+
+/** Whether usage counting is on, and what turned it off. */
+export type UsageSwitch = 'on' | 'off_by_environment' | 'off_by_setting'
+
+/** Settings → Privacy, "Count my use for publik": the switch, and whether it is shown at all. */
+export interface UsageCounting {
+  switch: UsageSwitch
+  shown: boolean
+}
+
+export function usageCountingGet(): Promise<UsageCounting> {
+  return invoke<UsageCounting>('usage_counting_get')
+}
+
+/** Writes `"usage": on` into publik's shared `consent.json`. */
+export function usageCountingSet(on: boolean): Promise<UsageCounting> {
+  return invoke<UsageCounting>('usage_counting_set', { on })
 }
 
 /** Settings → Providers. A field left out stays as it is; resolves to the saved settings. */
@@ -245,10 +326,10 @@ export interface RewriteOutcome {
   style?: Style
   /** The tier on publik API, "Your own key · <model>" or "Local · <model>". */
   provider_line: string
-  /** What publik API charged, in micro-dollars; absent from the cache and off publik API. */
+  /** Always null in what the popup receives: no amount of money is shown (module 11). */
   charge_micros?: number | null
-  /** On publik API, the balance line after the call. */
-  balance_line?: string | null
+  /** On publik API, the use line after the call. */
+  use_line?: string | null
 }
 
 /** The `popup://open` payload: a session to show, or why the capture stopped. */
@@ -434,10 +515,10 @@ export function localModels(): Promise<LocalModel[]> {
   return invoke<LocalModel[]>('local_models')
 }
 
+/** This month's publik API actions, counted (never what they cost). */
 export interface UsageMonth {
-  total_micros: number
   calls: number
-  by_feature: { feature: string; calls: number; charge_micros: number }[]
+  by_feature: { feature: string; calls: number }[]
 }
 
 export function usageMonth(): Promise<UsageMonth> {
@@ -605,10 +686,12 @@ export interface PlagiarismReport {
   charge_micros: number | null
   stopped_after: number | null
   stop: SearchStop | null
-  /** On publik API, the balance line after the check. */
-  balance_line?: string | null
+  /** On publik API, the use line after the check. */
+  use_line?: string | null
   /** On publik API, the claim state, which names a 402's one link. */
   claim_state?: ClaimState | null
+  /** When a 402 stopped the check: its plan offer. */
+  credit?: CreditOffer
   /** Whether Try again has sentences the search provider failed on. */
   can_retry_failed?: boolean
   /** The citation style remembered from the last Copy citation. */
@@ -652,8 +735,8 @@ export function searchConsentInfo(): Promise<SearchConsentInfo> {
 
 /**
  * The search consent's choice. `publik` makes publik API the web search and resolves to the
- * first-run card when this computer was just set up (else `null`); `own_key` opens Settings →
- * Providers → Web search.
+ * outcome of setting this computer up when it had no credential yet (else `null`); `own_key`
+ * opens Settings → Providers → Web search.
  */
 export function searchChoose(choice: SearchKind): Promise<ConnectOutcome | null> {
   return invoke<ConnectOutcome | null>('search_choose', { choice })

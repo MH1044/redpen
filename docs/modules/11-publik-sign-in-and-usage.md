@@ -229,15 +229,104 @@ pub async fn gate_step(t: &dyn HttpTransport, o: &PublikOptions) -> (GateStep, O
 - `GET /wallet` field names for a fresh plan address are not fully stated in Publik's prose (the
   module page also says `inside_url`); `plan_embed_url` is used, and the `top_up_url` link is the
   fallback. Recheck when Publik's pages change.
-- Earlier tests that change with this decision, each named in the commit body: module 06's
-  `t15_a_first_launch_sends_nothing` (a first launch now sends exactly the gate's requests and the
-  usage events, and no text); module 03's `t02_r12_start_reads_the_wallet_only_with_a_credential_and_publik_chosen`
-  and `t02_r12_publik_connect_is_the_only_path_to_post_installs` (the gate provisions and reads the
-  wallet at each start); the consent tests that tied the consent view to a missing credential
-  (now: no chat choice); the first-run card tests (removed); the 402 one-link tests (one link only
-  without a plan address); every test of `balance_line` and the dollar lines (now the use line);
-  `e_contributing_and_security_describe_publik_api` (the new §12 block). The core's R1 test
-  (`t01_r1_check_fix_and_accept_send_nothing`) does not change: a check still sends nothing.
+- Earlier tests that change with this decision, each named in the commit body: module 03's
+  `t02_r12_publik_connect_is_the_only_path_to_post_installs` (in a build with an app token the gate
+  provisions and reads the wallet at each start); the consent tests that tied the consent view to
+  a missing credential (now: no chat choice); the first-run card tests (removed); the 402 one-link
+  tests (one link only without a plan address); every test of `balance_line` and the dollar lines
+  (now the use line); `e_contributing_and_security_describe_publik_api` (the new §12 block).
+  Module 06's `t15_a_first_launch_sends_nothing` and module 03's
+  `t02_r12_start_reads_the_wallet_only_with_a_credential_and_publik_chosen` change in their
+  comments only: their assertions stay, since they run a build without an app token, which has no
+  gate (nothing is sent at start, and the wallet is read only with a credential and publik API
+  chosen). The comments now say so and point to module 11's first-launch test, which covers a
+  build with a token, and the second is skipped when a real token is embedded, because its
+  start-up helper then runs the gate. The core's R1 test (`t01_r1_check_fix_and_accept_send_nothing`)
+  does not change: a check still sends nothing.
+
+Decided during implementation:
+
+- **Sources rechecked.** `skills/api.md` and `skills/telemetry.md`, fetched raw with `curl` again
+  on 2026-12-07 before implementing, match what this spec records, with two details: the api guide
+  names `used_percent` beside `prepaid_remaining_percent` for showing use, so the use line reads
+  `remaining_percent` and, when only `used_percent` is there, 100 minus it; and it says to show
+  `error.why` and `error.features` above the message, where Scope 9 puts them under it. Redpen
+  keeps Scope 9's order (the message first); recheck with Publik's pages.
+- **The gate without Tauri.** `gate.rs` holds the gate as a `GateService` (the screen, the sign-in
+  address, whether it has passed, listeners for `gate://view`) over `HttpTransport`, and start-up's
+  order behind a `StartUpHost` trait (open a window, close one, register the shortcut, the rest),
+  so the order "gate window, gate run, then popup, shortcut, the rest" is checked with a stand-in
+  host; `lib.rs` implements the host over the real windows. `gate_check` also keeps the
+  `GET /wallet` answer, which the status store reads, so the use line is known as soon as Redpen
+  starts. A second **Retry** while a run is under way starts nothing.
+- **A revoked key at the gate.** A 401 (or 403 `install_revoked`) on the gate's `GET /wallet`
+  shows `failed` with module 03's "publik API disconnected this computer." and forgets the key,
+  keeping the install id, so **Retry** provisions again instead of meeting the same refusal. A
+  request the fake transport has no answer for shows `failed` with its own message, not
+  `unreachable`, so a missing fake answer is visible in tests.
+- **The sign-in window.** It closes itself from a task when a navigation reaches `/embed/done`
+  (the navigation handler returns first), and the gate's follow-up runs once on the window's
+  `Destroyed` event, however it was closed. Asked for while it is open, it is brought forward and
+  the first opener's follow-up stands. When the window cannot be made, the gate shows `failed`
+  with "Redpen could not open the sign-in window. Try again." **Get a plan** opens the same window as a child of the
+  window that asked; `open_account_link("plan")` returns once it has closed and `GET /wallet` was
+  read again (with the credential, whatever AI provider is chosen), which is when the popup and
+  the plagiarism stop offer Try again. When that window cannot be made, `open_account_link("plan")`
+  answers `CouldNotOpenWindow` with the same sentence, which the popup, the plagiarism stop and
+  Settings → Providers show; the plan page is never handed to the browser instead. Only the
+  single `top_up_url` link goes to the browser, and a browser that cannot be started keeps module
+  03's `CouldNotOpen`, "Redpen could not open your browser." The desktop is behind a small
+  `PlanOpener` trait (`commands/publik.rs`), so both errors are tested without Tauri.
+- **Invariants 1 and 2 at start.** `i1_i2_a_first_launch_with_a_token_sends_the_gate_and_one_app_opened_only`
+  in `11_publik_sign_in.rs` runs a whole first launch of a build with an app token over one
+  scripted transport, through the shell's start-up order (`gate::start_up_with`) and usage
+  counting as `started` begins it: exactly `POST /installs` with contract §5's body, `GET /wallet`
+  with no body and one `app_opened` with telemetry v1's fields, and nothing more before the first
+  `active_session` is due. docs/ARCHITECTURE.md §7 names module 11 for both invariants on this
+  test. A credential that cannot be written after `POST /installs` shows `failed` with module 03's
+  "could not save" message, and Retry provisions again.
+- **The plan offer in each window.** The popup reads it from the 402 error itself; the plagiarism
+  report carries it as `credit` only when a 402 stopped the check; Settings → Providers reads it
+  from `provider_status`'s `credit` while the 402 stands. The offer (`CreditOffer`) lives only in
+  the status store's memory with the time it arrived (from the `Clock`); `status.json` never holds
+  it. An address the sign-in window cannot show is never used: **Get a plan** then falls back as
+  for an old ticket.
+- **Use my own key in the plagiarism stop** opens Settings → Providers → Web search, the Brave
+  Search API key, since an AI key cannot run a search; in the popup's error view and in Settings it
+  opens Your own key.
+- **No amount of money in any window.** Windows receive `PublikView` (the claim state, the flags,
+  `use_line`, `updated_at_ms`) in place of `PublikStatus`: from `status://publik`,
+  `publik_refresh`, `provider_status` and `ConnectOutcome.status`; `status.json` is unchanged. A
+  rewrite's and a plagiarism report's `charge_micros` reach the popup as null, and `usage_month`
+  returns counts only ("This month: 312 actions"). The interface's dollar format (`formatUsd`) is
+  removed with module 06's `06-format.test.ts`. The search consent's cost line and Settings → Web
+  search no longer name a price either: "Each search uses some of your publik plan, at most 8 a
+  check." and "Plagiarism checks search with publik API: at most 8 searches a check." The
+  maintainer's `eval-plagiarism` prompt on the command line keeps its dollar estimate: it is not a
+  window. The share is read from the JSON number's digits in tenths, never through a float, and
+  kept between 0 and 100%.
+- **Usage counting.** `UsageCounter` reads the switch before every event and reads or makes the
+  shared install id at the first event it sends, then keeps it for the run, so `telemetry.json` is
+  never touched while counting is off. `PUBLIK_TELEMETRY_DEBUG` prints only when it is exactly `1`.
+  `app_opened` is sent once per launch: after a Sign out and a new sign-in in the same run the
+  `active_session` events go on, and none is sent while signed out. `usage_counting_get`'s `shown`
+  is whether the build has an app token; a `consent.json` that cannot be written answers
+  `Invalid` with "Redpen could not save this choice. Try again." In Settings → Privacy the switch is
+  a checkbox under "Usage counting"; a disabled switch never writes, even if clicked.
+- **Sign out in a build without a token** revokes and forgets the key as module 03's Disconnect
+  did; there is no gate to return to.
+- **The capability file** describes the sign-in window without naming its label, so no capability
+  file names `publik-signin`.
+- **Error sizes.** The plan fields make `AiError` and `SearchError` 144 bytes, above clippy's
+  default 128 for `result_large_err`; `clippy.toml` raises the threshold to 160 rather than boxing
+  the fields the Interfaces name.
+- **Earlier tests changed during implementation**, besides those named above: module 03's
+  `c01_the_resolver_follows_the_settings_ai_provider` (no choice gives `NeedsConsent` with a
+  credential) and its tray, outcome and 402 struct tests (the use line, the new fields); module
+  09's search-consent cost line (core, app and interface) and the plagiarism tooltip, footer and
+  first-run tests; module 06's popup, Settings and footer tests of the first-run card, the dollar
+  footer and "This month: $0.41 across 312 actions"; the reducers' unit tests of the first-run
+  card.
 
 ## Acceptance tests
 
@@ -288,4 +377,4 @@ Interface (Vitest, `app/src/windows/11-gate.test.tsx`, `app/src/state/11-gate-an
 
 ## Status
 
-Planned
+Done (2026-12-07)

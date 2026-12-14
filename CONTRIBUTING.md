@@ -72,14 +72,17 @@ studied.
 - Models: publik-fast, publik-balanced, publik-smart only; never a vendor model name
 - Key: per-install `pk_` from POST /installs, stored at the publik credential path; env PUBLIK_API_KEY / PUBLIK_API_BASE_URL override
 - App token: publik-app-token.txt (public by design, committed) or PUBLIK_APP_TOKEN
-- 402: show error.message plus error.top_up_url only
+- 402: show error.message; with error.plan_embed_url or error.embed_url, Get a plan inside the app (and error.why with error.features), else error.top_up_url only
+- Use: show remaining_percent and prepaid_remaining_percent as shares; never an amount of money
 - Never print or log a key
 - Self-test: PUBLIK_SELF_TEST=1 makes the built app print one `publik self-test:` line and exit
 - Docs: https://publikhq.com/llms.txt, https://publikhq.com/developers, https://publikhq.com/skills/setup.md
 - Web search: POST /search {"q","count"}; one cent a search; the user's own search key, when set, comes first
 - Redpen products: ai.chat, search
 - Redpen tiers: publik-fast for Fix grammar; publik-balanced for Clearer, Shorter, More formal, Friendlier and Custom; publik-smart for those five only when Rewrite quality is Best and the computer is linked
-- The module lives at app/src-tauri/src/publik.rs, written from docs/PUBLIK-CONTRACT.md (ADR-0010): no sign-in gate, no usage telemetry
+- The module lives at app/src-tauri/src/publik.rs, written from docs/PUBLIK-CONTRACT.md and Publik's guides, never copied from the reference (ADR-0011)
+- Sign in with publik before any window (app/src-tauri/src/gate.rs); Retry when publik is not reachable, no other way past
+- Usage counting: telemetry v1, app_opened and active_session every 30 minutes; off with DO_NOT_TRACK, PUBLIK_TELEMETRY or "usage": false in consent.json; CI sets DO_NOT_TRACK=1
 - No retries on Publik calls; Try again is a button. Rewrite answers and search results are cached on disk for at most 7 days
 - Plagiarism check: at most 8 searches per check, quoted phrases of at most 12 words, snippets only; result pages are never fetched
 - Chat always sends a tier. Idempotency key: first 32 hex of the cache key, or of SHA-256(<key>:<n>) after n invalid answers

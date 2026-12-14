@@ -63,11 +63,16 @@ pub struct SearchOutcome {
 /// Why a search gave no results. `Display` is the message the interface shows.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SearchError {
-    /// 402: publik's message and its one link; the check stops.
+    /// 402: publik's message, its one link, and the plan offer as for chat (`plan_embed_url`,
+    /// `embed_url`, `why`, `features`, see `AiError::NeedsCredit`); the check stops.
     #[error("{message}")]
     NeedsCredit {
         message: String,
         top_up_url: Option<String>,
+        plan_embed_url: Option<String>,
+        embed_url: Option<String>,
+        why: Option<String>,
+        features: Vec<String>,
     },
     /// 502 or 504: the search provider failed and nothing was charged; only that sentence is
     /// marked, and Try again is offered.
@@ -135,11 +140,45 @@ impl SearchError {
         }
     }
 
-    /// `{"kind", "message"}` plus `top_up_url` or `code` where the variant has one.
+    /// A 402 with its message and one link, and no plan offer.
+    pub fn needs_credit(message: impl Into<String>, top_up_url: Option<String>) -> Self {
+        SearchError::NeedsCredit {
+            message: message.into(),
+            top_up_url,
+            plan_embed_url: None,
+            embed_url: None,
+            why: None,
+            features: Vec::new(),
+        }
+    }
+
+    /// `{"kind", "message"}` plus `top_up_url` or `code` where the variant has one; a 402's
+    /// `plan_embed_url`, `embed_url`, `why` and `features` only when present.
     pub fn to_json(&self) -> Value {
         let mut v = json!({"kind": self.kind(), "message": self.to_string()});
         match self {
-            SearchError::NeedsCredit { top_up_url, .. } => v["top_up_url"] = json!(top_up_url),
+            SearchError::NeedsCredit {
+                top_up_url,
+                plan_embed_url,
+                embed_url,
+                why,
+                features,
+                ..
+            } => {
+                v["top_up_url"] = json!(top_up_url);
+                if let Some(url) = plan_embed_url {
+                    v["plan_embed_url"] = json!(url);
+                }
+                if let Some(url) = embed_url {
+                    v["embed_url"] = json!(url);
+                }
+                if let Some(why) = why {
+                    v["why"] = json!(why);
+                }
+                if !features.is_empty() {
+                    v["features"] = json!(features);
+                }
+            }
             SearchError::Other { code, .. } | SearchError::Brave { code } => {
                 v["code"] = json!(code)
             }
@@ -222,9 +261,17 @@ pub fn search_error(status: u16, body: &[u8]) -> SearchError {
             AiError::NeedsCredit {
                 message,
                 top_up_url,
+                plan_embed_url,
+                embed_url,
+                why,
+                features,
             } => SearchError::NeedsCredit {
                 message,
                 top_up_url,
+                plan_embed_url,
+                embed_url,
+                why,
+                features,
             },
             AiError::Disconnected => SearchError::Disconnected,
             AiError::PublikRateLimited { message } => SearchError::RateLimited(message),
@@ -671,10 +718,29 @@ mod tests {
                                             "top_up_url": "https://publikhq.com/wallet"}}));
         assert_eq!(
             search_error(402, &credit),
+            SearchError::needs_credit(
+                "Add a plan or pack.",
+                Some("https://publikhq.com/wallet".into())
+            )
+        );
+        let plan = bytes(json!({"error": {"message": "Your plan is used up.",
+            "top_up_url": "https://publikhq.com/wallet",
+            "plan_embed_url": "https://publikhq.com/embed/plan/ticket-a",
+            "why": "w", "features": ["Plagiarism check"]}}));
+        assert_eq!(
+            search_error(402, &plan),
             SearchError::NeedsCredit {
-                message: "Add a plan or pack.".into(),
-                top_up_url: Some("https://publikhq.com/wallet".into())
+                message: "Your plan is used up.".into(),
+                top_up_url: Some("https://publikhq.com/wallet".into()),
+                plan_embed_url: Some("https://publikhq.com/embed/plan/ticket-a".into()),
+                embed_url: None,
+                why: Some("w".into()),
+                features: vec!["Plagiarism check".into()],
             }
+        );
+        assert_eq!(
+            search_error(402, &plan).to_json()["plan_embed_url"],
+            "https://publikhq.com/embed/plan/ticket-a"
         );
         for code in [502, 504] {
             let e = search_error(code, b"{}");
@@ -716,10 +782,7 @@ mod tests {
 
     #[test]
     fn errors_serialise_with_kind_and_message() {
-        let e = SearchError::NeedsCredit {
-            message: "m".into(),
-            top_up_url: None,
-        };
+        let e = SearchError::needs_credit("m", None);
         assert_eq!(
             serde_json::to_value(&e).unwrap(),
             json!({"kind": "NeedsCredit", "message": "m", "top_up_url": null})

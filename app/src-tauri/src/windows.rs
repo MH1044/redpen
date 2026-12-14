@@ -11,14 +11,26 @@
 //!   the `settings://open` event.
 //! - **Welcome**: on the first launch only ([`shows_welcome`]); `ui.welcomed` is saved as soon as
 //!   it opens.
+//! - **Gate** (module 11): Sign in with publik, Redpen's own page, before any other window
+//!   ([`open_gate`]).
+//! - **The sign-in window** (module 11, label `publik-signin`): publik's sign-in page, and the
+//!   402 flow's plan page, in a separate window that keeps nothing (incognito), opens no other
+//!   window and goes only to `https` addresses (or `http` on this computer while the API is
+//!   there too). It is in no capability, so its page can call none of Redpen's commands
+//!   ([`open_sign_in`]).
+
+use std::sync::Mutex;
 
 use redpen_core::platform::{Point, Rect, place};
 use redpen_core::store::Settings;
 use serde::Serialize;
+use tauri::webview::NewWindowResponse;
 use tauri::{
-    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Runtime, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder,
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Runtime, Url, WebviewUrl,
+    WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
+
+use crate::publik::{openable_embed_url, sign_in_done};
 
 /// The popup's window label.
 pub const POPUP: &str = "popup";
@@ -26,6 +38,17 @@ pub const POPUP: &str = "popup";
 pub const SETTINGS: &str = "settings";
 /// The welcome window's label.
 pub const WELCOME: &str = "welcome";
+/// The sign-in gate's window label (module 11).
+pub const GATE: &str = "gate";
+/// The sign-in window's label; it is in no capability (module 11).
+pub const SIGN_IN: &str = "publik-signin";
+
+/// The gate window's size, in logical pixels.
+pub const GATE_SIZE: (f64, f64) = (420.0, 300.0);
+/// The sign-in window's size, in logical pixels.
+pub const SIGN_IN_SIZE: (f64, f64) = (480.0, 680.0);
+/// The sign-in window's title.
+pub const SIGN_IN_TITLE: &str = "Sign in with publik";
 
 /// The popup's size, in logical pixels.
 pub const POPUP_SIZE: (f64, f64) = (460.0, 440.0);
@@ -235,6 +258,91 @@ pub fn close_window<R: Runtime>(app: &AppHandle<R>, label: &str) {
     {
         tracing::warn!("a window could not be closed");
     }
+}
+
+/// Opens the gate window (Sign in with publik, 420×300, centred, not resizable), or brings it
+/// forward when it is open.
+pub fn open_gate<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    if let Some(w) = app.get_webview_window(GATE) {
+        let _ = w.unminimize();
+        w.show()?;
+        return w.set_focus();
+    }
+    WebviewWindowBuilder::new(app, GATE, WebviewUrl::default())
+        .title(SIGN_IN_TITLE)
+        .inner_size(GATE_SIZE.0, GATE_SIZE.1)
+        .resizable(false)
+        .center()
+        .focused(true)
+        .build()?;
+    Ok(())
+}
+
+/// Whether the sign-in window may go to `address`, while the API base URL is `base_url`.
+pub fn sign_in_may_visit(address: &str, base_url: &str) -> bool {
+    openable_embed_url(address, base_url)
+}
+
+/// Opens publik's page at `url` in the sign-in window (480×680, centred, titled "Sign in with
+/// publik"), a child of `parent` when one is given: incognito, so it keeps nothing; every new
+/// window it asks for is denied; it goes only where [`sign_in_may_visit`] allows. When it reaches
+/// `/embed/done` on `url`'s host it closes; `on_closed` runs once when it has gone, however it
+/// was closed. `Ok(false)` when the window was open already: it is brought forward, and
+/// `on_closed` is not kept (the first opener's runs).
+pub fn open_sign_in<R: Runtime>(
+    app: &AppHandle<R>,
+    url: &str,
+    base_url: &str,
+    parent: Option<&WebviewWindow<R>>,
+    on_closed: impl FnOnce() + Send + 'static,
+) -> Result<bool, String> {
+    if let Some(w) = app.get_webview_window(SIGN_IN) {
+        let _ = w.unminimize();
+        let _ = w.show().and_then(|()| w.set_focus());
+        return Ok(false);
+    }
+    if !sign_in_may_visit(url, base_url) {
+        return Err("an address the sign-in window may not show".into());
+    }
+    let parsed = Url::parse(url.trim()).map_err(|e| e.to_string())?;
+    let embed = url.trim().to_string();
+    let base = base_url.to_string();
+    let closer = app.clone();
+    let mut builder = WebviewWindowBuilder::new(app, SIGN_IN, WebviewUrl::External(parsed))
+        .title(SIGN_IN_TITLE)
+        .inner_size(SIGN_IN_SIZE.0, SIGN_IN_SIZE.1)
+        .center()
+        .incognito(true)
+        .focused(true)
+        .on_new_window(|_, _| NewWindowResponse::Deny)
+        .on_navigation(move |to: &Url| {
+            let address = to.as_str();
+            if sign_in_done(address, &embed) {
+                // Closed from a task: the navigation handler must return first.
+                let app = closer.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Some(w) = app.get_webview_window(SIGN_IN)
+                        && w.close().is_err()
+                    {
+                        tracing::warn!("the sign-in window could not be closed");
+                    }
+                });
+            }
+            sign_in_may_visit(address, &base)
+        });
+    if let Some(parent) = parent {
+        builder = builder.parent(parent).map_err(|e| e.to_string())?;
+    }
+    let window = builder.build().map_err(|e| e.to_string())?;
+    let once = Mutex::new(Some(on_closed));
+    window.on_window_event(move |event| {
+        if matches!(event, WindowEvent::Destroyed)
+            && let Some(f) = once.lock().unwrap_or_else(|e| e.into_inner()).take()
+        {
+            f();
+        }
+    });
+    Ok(true)
 }
 
 #[cfg(test)]

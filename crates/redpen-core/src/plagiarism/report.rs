@@ -426,10 +426,10 @@ mod tests {
 
     #[test]
     fn stops_carry_their_message_link_and_button() {
-        let credit = SearchError::NeedsCredit {
-            message: "Your publik balance is $0.00.".into(),
-            top_up_url: Some("https://publikhq.com/claim/abc".into()),
-        };
+        let credit = SearchError::needs_credit(
+            "Your publik balance is $0.00.",
+            Some("https://publikhq.com/claim/abc".into()),
+        );
         assert_eq!(
             SearchStop::for_error(&credit, SearchKind::Publik),
             SearchStop {

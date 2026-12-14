@@ -1,0 +1,30 @@
+{
+  "about": "POST /chat/completions, 402 for a signed-in computer whose plan is used up, with the fields of Publik's 402 flow besides error.message and error.top_up_url: error.plan_embed_url (a page under /embed/plan/), error.embed_url, error.why and error.features (the spec, Scope 9; skills/api.md step 3). The body also carries the wallet's links, which the app must not show. Every value is invented.",
+  "status": 402,
+  "headers": {
+    "x-publik-balance": "0",
+    "x-publik-claim-state": "claimed"
+  },
+  "body": {
+    "error": {
+      "type": "payment_required",
+      "code": "insufficient_balance",
+      "message": "Your publik plan is used up until it renews.",
+      "top_up_url": "https://publikhq.com/account/add-credit?app=redpen",
+      "plan_embed_url": "https://publikhq.com/embed/plan/fake-plan-ticket",
+      "embed_url": "https://publikhq.com/embed/sign-in/fake-402-ticket",
+      "why": "Rewrites and plagiarism checks use AI models and web searches, which cost money each time they run.",
+      "features": [
+        "Rewrites: Fix grammar, Clearer, Shorter, More formal, Friendlier and Custom",
+        "Plagiarism checks"
+      ],
+      "claim_state": "claimed"
+    },
+    "wallet": {
+      "balance_micros": 0,
+      "claim_state": "claimed",
+      "claim_url": "https://publikhq.com/claim/fake-claim-token",
+      "add_credit_url": "https://publikhq.com/account/add-credit"
+    }
+  }
+}

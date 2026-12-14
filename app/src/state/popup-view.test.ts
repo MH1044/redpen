@@ -53,20 +53,22 @@ describe('the loading line', () => {
 })
 
 describe('the footer', () => {
-  it('is tier, cost and balance on publik API (docs/PUBLIK-INTEGRATION.md §9)', () => {
-    expect(footerLine(OUTCOME, true, '$3.12 of publik balance')).toBe(
-      'publik-fast · $0.0002 · $3.12 of publik balance',
+  // Module 11 (Scope 10): the tier and the use line on publik API, never an amount of money.
+  it('is the tier and the use line on publik API', () => {
+    expect(footerLine(OUTCOME, true, '82% of your plan left · 40% prepaid left')).toBe(
+      'publik-fast · 82% of your plan left · 40% prepaid left',
     )
-    expect(footerLine(OUTCOME, true, null)).toBe('publik-fast · $0.0002')
+    expect(footerLine(OUTCOME, true, null)).toBe('publik-fast')
   })
 
-  it('counts an answer from the cache as $0.00', () => {
-    expect(footerLine({ ...OUTCOME, charge_micros: null }, true, null)).toBe('publik-fast · $0.00')
+  it('shows no cost, from the cache or not', () => {
+    expect(footerLine(OUTCOME, true, null)).not.toContain('$')
+    expect(footerLine({ ...OUTCOME, charge_micros: null }, true, null)).toBe('publik-fast')
   })
 
   it('is the provider line alone off publik API', () => {
     const own = { ...OUTCOME, provider_line: 'Your own key · example-chat', charge_micros: null }
-    expect(footerLine(own, false, '$3.12 of publik balance')).toBe('Your own key · example-chat')
+    expect(footerLine(own, false, '82% of your plan left')).toBe('Your own key · example-chat')
   })
 
   it('takes the provider from the outcome when it says, else from the choice', () => {

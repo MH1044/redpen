@@ -486,6 +486,7 @@ async fn c06_a_402_is_needs_credit_with_one_link_one_request_and_nothing_cached(
         let AiError::NeedsCredit {
             message,
             top_up_url: link,
+            ..
         } = &err
         else {
             panic!("{name}: expected NeedsCredit, got {err:?}");
@@ -1099,10 +1100,7 @@ fn e_publik_errors_have_the_spec_messages_and_kinds() {
     assert_eq!(AiError::NeedsConsent.to_json()["kind"], "NeedsConsent");
     // NeedsCredit: error.message, and the one link as a field of its own.
     let link = "https://publikhq.com/claim/fake-claim-token";
-    let err = AiError::NeedsCredit {
-        message: "Link this computer.".to_string(),
-        top_up_url: Some(link.to_string()),
-    };
+    let err = AiError::needs_credit("Link this computer.", Some(link.to_string()));
     assert_eq!(err.kind(), "NeedsCredit");
     assert!(err.to_string().starts_with("Link this computer."), "{err}");
     let json = err.to_json();

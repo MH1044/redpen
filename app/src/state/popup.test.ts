@@ -1,6 +1,6 @@
 // Unit tests of the popup reducer's own decisions beyond the spec's key map: the error card's
-// one way out, the account link, Accept failing, Custom's instruction, Try again on the consent
-// view, Reconnect, and answers that arrive too late.
+// way out, the 402's link or plan offer, Accept failing, Custom's instruction, Try again on the
+// consent view, Reconnect, and answers that arrive too late.
 
 import { describe, expect, it } from 'vitest'
 import type { ConnectOutcome, RewriteOutcome, Session } from '../ipc'
@@ -31,19 +31,13 @@ function card(balance: number, claimState: 'anonymous' | 'claimed'): ConnectOutc
     status: {
       provider: 'publik',
       claim_state: claimState,
-      balance_micros: balance,
-      last_charge_micros: null,
-      last_request_id: null,
-      starter_remaining_micros: 0,
-      week_used_micros: 0,
-      week_budget_micros: null,
-      week_resets_at: null,
       needs_credit: false,
       disconnected: false,
+      use_line: null,
       updated_at_ms: 0,
     },
-    run_pending: balance > 0,
-    balance_line: 'line',
+    run_pending: balance >= 0,
+    use_line: null,
     cost_sentence: 'cost',
     claim_url: 'https://publikhq.com/claim/x',
     claim_state: claimState,
@@ -196,35 +190,26 @@ describe('reduce', () => {
     expect(pressed.effects).toEqual([{ call: 'publik_connect' }])
     const funded = reduce(disconnected, { type: 'connected', outcome: card(50_000, 'claimed') })
     expect(funded.state).toMatchObject({ view: 'loading', action: 'clearer' })
+    // Module 11: no first-run card, whatever the balance.
     const zero = reduce(disconnected, { type: 'connected', outcome: card(0, 'anonymous') })
-    expect(zero.state).toMatchObject({ view: 'first-run', pending: 'clearer' })
+    expect(zero.state).toMatchObject({ view: 'loading', action: 'clearer' })
   })
 
-  it('opens the account link by its kind: claim, add credit, or the 402’s top-up', () => {
+  it('opens the 402’s way out by its kind: the plan, or the top-up link', () => {
     const consent = run(
       CHECK,
       { type: 'action', action: 'clearer' },
       { type: 'rewrite-failed', error: { kind: 'NeedsConsent', message: 'm' } },
     ).state
-    const anonymous = reduce(consent, { type: 'connected', outcome: card(0, 'anonymous') }).state
-    expect(reduce(anonymous, { type: 'account' }).effects).toEqual([
-      { call: 'open_account_link', kind: 'claim' },
-    ])
-    const claimed = reduce(consent, { type: 'connected', outcome: card(0, 'claimed') }).state
-    expect(reduce(claimed, { type: 'account' }).effects).toEqual([
-      { call: 'open_account_link', kind: 'add_credit' },
-    ])
-    // On the card, "publik" is the account button, never a second set-up.
-    expect(reduce(claimed, { type: 'consent', choice: 'publik' }).effects).toEqual([])
-    const banner = run(
+    // After Continue the result has no card above it, and nothing to link to.
+    const done = run(
       consent,
-      { type: 'connected', outcome: card(50_000, 'anonymous') },
+      { type: 'connected', outcome: card(0, 'anonymous') },
       { type: 'rewrite-done', outcome: OUTCOME },
     ).state
-    expect(banner).toMatchObject({ view: 'result', banner: { run_pending: true } })
-    expect(reduce(banner, { type: 'account' }).effects).toEqual([
-      { call: 'open_account_link', kind: 'claim' },
-    ])
+    expect(done).toMatchObject({ view: 'result' })
+    expect(done).not.toHaveProperty('banner')
+    expect(reduce(done, { type: 'account' }).effects).toEqual([])
     const credit = run(
       CHECK,
       { type: 'action', action: 'clearer' },
@@ -237,6 +222,35 @@ describe('reduce', () => {
       { call: 'open_account_link', kind: 'top_up' },
     ])
     expect(reduce(CHECK, { type: 'account' }).effects).toEqual([])
+  })
+
+  it('offers the plan after a 402 with a plan address, and Try again once its window closed', () => {
+    const plan = run(
+      CHECK,
+      { type: 'action', action: 'clearer' },
+      {
+        type: 'rewrite-failed',
+        error: {
+          kind: 'NeedsCredit',
+          message: 'm',
+          top_up_url: 'https://x',
+          embed_url: 'https://publikhq.com/embed/a',
+        },
+      },
+    ).state
+    expect(wayOut(plan.view === 'error' ? plan.error : { kind: '', message: '' }, true)).toEqual({
+      kind: 'plan',
+    })
+    expect(reduce(plan, { type: 'account' }).effects).toEqual([
+      { call: 'open_account_link', kind: 'plan' },
+    ])
+    const closed = reduce(plan, { type: 'plan-closed' }).state
+    expect(closed).toMatchObject({ view: 'error', planClosed: true })
+    expect(reduce(closed, { type: 'try-again' }).effects).toEqual([
+      { call: 'rewrite', args: { session_id: 's1', action: 'clearer', variant: 0 } },
+    ])
+    // Only a 402 hears that the plan window closed.
+    expect(reduce(CHECK, { type: 'plan-closed' }).state).toBe(CHECK)
   })
 
   it('applies a fix in any view without leaving it', () => {

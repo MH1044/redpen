@@ -1,0 +1,35 @@
+{
+  "about": "GET /wallet, 200, for a signed-in computer on the Basic plan ($8.00 a month, 8000000) with 1416000 of it used this month, and $8.00 left of a $20.00 pack. By /developers (GET /wallet fields): used_percent = 1416000 / 8000000 x 100 = 17.7, remaining_percent = 100 - 17.7 = 82.3, prepaid_remaining_percent = 8000000 / 20000000 x 100 = 40; balance_micros = plan money left (8000000 - 1416000 = 6584000) + pack money left (8000000) = 14584000. The use line is \"82% of your plan left · 40% prepaid left\" (the spec, Scope 10: tenths 823, whole number rounded down). The balance is here so a test can show it never reaches a window. Every value is invented.",
+  "status": 200,
+  "headers": {
+    "x-publik-balance": "14584000",
+    "x-publik-claim-state": "claimed"
+  },
+  "body": {
+    "object": "wallet",
+    "balance_micros": 14584000,
+    "available_micros": 14584000,
+    "claim_state": "claimed",
+    "claim_url": "https://publikhq.com/claim/fake-claim-token",
+    "add_credit_url": "https://publikhq.com/account/add-credit",
+    "plan": {
+      "kind": "plan",
+      "id": "basic",
+      "label": "Basic",
+      "monthly_micros": 8000000
+    },
+    "pack": {
+      "remaining_micros": 8000000
+    },
+    "week": {
+      "used_micros": 1416000,
+      "budget_micros": 8000000,
+      "resets_at": "2026-12-31T00:00:00Z"
+    },
+    "used_percent": 17.7,
+    "remaining_percent": 82.3,
+    "resets_at": "2026-12-31T00:00:00Z",
+    "prepaid_remaining_percent": 40,
+    "plan_embed_url": "https://publikhq.com/embed/plan/fake-wallet-plan-ticket"
+  }
+}

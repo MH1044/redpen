@@ -304,7 +304,7 @@ describe('the search consent', () => {
   })
 
   it('with a credential: the cost line and Use publik API', () => {
-    const cost = 'publik API charges one cent a search, at most $0.08 a check.'
+    const cost = 'Each search uses some of your publik plan, at most 8 a check.'
     const info = { title: TITLE, data_path: DATA_PATH, disclosure: null, cost_line: cost }
     render(<SearchConsent info={info} onChoose={vi.fn()} onCancel={vi.fn()} />)
     expect(screen.getByText(cost)).toBeTruthy()
@@ -349,7 +349,8 @@ describe('the popup', () => {
   it('the button has its tooltip, and nothing is searched until it is pressed', async () => {
     await open()
     const button = screen.getByRole('button', { name: /Plagiarism check/ })
-    expect(button.getAttribute('title')).toBe('Up to 8 searches · up to $0.08 with publik API')
+    // Module 11 (Scope 10): the tooltip names no amount of money.
+    expect(button.getAttribute('title')).toBe('Up to 8 searches with publik API')
     expect(callsTo('plagiarism_check')).toEqual([])
   })
 
@@ -439,7 +440,9 @@ describe('the popup', () => {
     )
   })
 
-  it('Continue at $0.00 shows the first-run card with the own search key, and Try again checks', async () => {
+  // Module 11 removed the first-run card (Scope 8): set up just now, even at $0.00, the check runs
+  // at once, and nothing about the balance is shown.
+  it('Continue at $0.00 runs the check at once, with no first-run card', async () => {
     const consent = { title: 'T', data_path: 'D', disclosure: 'DISCLOSURE', cost_line: null }
     let answered = 0
     fake.answers.plagiarism_check = () => {
@@ -449,24 +452,20 @@ describe('the popup', () => {
         : Promise.resolve(REPORT)
     }
     fake.answers.search_choose = () => ({
-      run_pending: false,
-      balance_line: '$0.00 · link this computer for $0.05 of free use',
+      run_pending: true,
+      use_line: null,
       cost_sentence: 'A rewrite costs about a fifth of a cent.',
       claim_url: 'https://publikhq.com/claim/fake-claim-token',
       claim_state: 'anonymous',
-      status: { balance_micros: 0, claim_state: 'anonymous' },
+      status: { claim_state: 'anonymous' },
     })
     await open()
     fireEvent.click(screen.getByRole('button', { name: /Plagiarism check/ }))
     fireEvent.click(await screen.findByRole('button', { name: 'Continue with publik API' }))
-    expect(await screen.findByText('$0.00 · link this computer for $0.05 of free use')).toBeTruthy()
-    expect(callsTo('search_choose')).toEqual([{ choice: 'publik' }])
-    // The check is not sent, and a local model is not offered: it cannot search.
-    expect(callsTo('plagiarism_check')).toHaveLength(1)
-    expect(screen.getByRole('button', { name: 'Use my own search key' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Use a local model' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByText(REPORT.summary)).toBeTruthy()
+    expect(callsTo('search_choose')).toEqual([{ choice: 'publik' }])
     expect(callsTo('plagiarism_check')).toHaveLength(2)
+    expect(screen.queryByText('A rewrite costs about a fifth of a cent.')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Use my own search key' })).toBeNull()
   })
 })

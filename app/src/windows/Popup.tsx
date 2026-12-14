@@ -66,7 +66,6 @@ import {
 } from '../state/popup-view'
 import Consent from './Consent'
 import ErrorCard from './ErrorCard'
-import FirstRunCard from './FirstRunCard'
 import Plagiarism from './Plagiarism'
 import SearchConsent from './SearchConsent'
 
@@ -78,10 +77,12 @@ const INTERACTIVE = 'button, a, input, select, textarea'
  * session's text and Harper's findings (with Add to dictionary on a Spelling finding, or the
  * English-only notice for a text in another language), runs the six actions, and shows the
  * result (with the style selector, except after Fix grammar), the consent
- * view, the first-run card or an error. Its state is the pure reducer of `state/popup.ts`; this
- * component renders it and runs the commands the reducer asks for. **Plagiarism check** (key 7)
- * shows the search consent the first time, then the searches' progress and the report
- * (`Plagiarism.tsx`, whose own state is the reducer of `state/plagiarism.ts`).
+ * view or an error (for a 402, publik's plan offer). Its state is the pure reducer of
+ * `state/popup.ts`; this component renders it and runs the commands the reducer asks for.
+ * **Plagiarism check** (key 7) shows the search consent the first time, then the searches'
+ * progress and the report (`Plagiarism.tsx`, whose own state is the reducer of
+ * `state/plagiarism.ts`). No amount of money from publik is shown: a result's footer ends with
+ * the use line (module 11).
  */
 export default function Popup() {
   const [state, setState] = useState<PopupState | null>(null)
@@ -225,8 +226,16 @@ export default function Popup() {
         await openSettings(effect.tab, effect.section).catch(() => undefined)
         return null
       case 'open_account_link':
-        await openAccountLink(effect.kind).catch((e) => setNotice(asCommandError(e).message))
-        return null
+        try {
+          await openAccountLink(effect.kind)
+        } catch (e) {
+          setNotice(asCommandError(e).message)
+          return null
+        }
+        // Get a plan resolves once the plan window has closed and the wallet was read again.
+        if (effect.kind !== 'plan') return null
+        refreshStatus()
+        return { type: 'plan-closed' }
       case 'close_session':
         calls.current += 1
         show(null)
@@ -404,6 +413,16 @@ export default function Popup() {
     onTopUp: () => {
       void openAccountLink('top_up').catch((e) => setNotice(asCommandError(e).message))
     },
+    // A search 402's plan offer: the plan page in Redpen's sign-in window, then Try again.
+    onGetPlan: () =>
+      openAccountLink('plan')
+        .then(() => refreshStatus())
+        .catch((e) => {
+          setNotice(asCommandError(e).message)
+          throw e
+        }),
+    // For a search, your own key is a Brave Search API key.
+    onOwnKey: () => settings('search'),
   }
 
   const close = () => {
@@ -442,7 +461,7 @@ export default function Popup() {
   const onAdd = (findingId: string) =>
     dispatch({ type: 'add-to-dictionary', finding_id: findingId })
   const chat = status?.chat ?? null
-  const balanceLine = status?.balance_line ?? null
+  const useLine = status?.use_line ?? null
 
   return (
     <main className="popup">
@@ -516,13 +535,6 @@ export default function Popup() {
 
       {state.view === 'loading' && (
         <>
-          {state.banner && (
-            <FirstRunCard
-              card={state.banner}
-              banner
-              onAccount={() => dispatch({ type: 'account' })}
-            />
-          )}
           <p className="loading" role="status">
             {loadingLine(state.providerLine || providerLineFor(chat, state.action))}
           </p>
@@ -536,13 +548,6 @@ export default function Popup() {
 
       {state.view === 'result' && (
         <>
-          {state.banner && (
-            <FirstRunCard
-              card={state.banner}
-              banner
-              onAccount={() => dispatch({ type: 'account' })}
-            />
-          )}
           {state.outcome.warnings.map((w, i) => (
             <p key={i} className="warning" role="alert">
               {warningText(w)}
@@ -559,7 +564,7 @@ export default function Popup() {
           <Footer
             outcome={state.outcome}
             publik={fromPublik(state.outcome, chat)}
-            balanceLine={balanceLine ?? state.outcome.balance_line ?? null}
+            useLine={useLine ?? state.outcome.use_line ?? null}
           />
           <div className="buttons bar">
             <button
@@ -596,23 +601,6 @@ export default function Popup() {
         </>
       )}
 
-      {state.view === 'first-run' && (
-        <>
-          <Findings session={session} onFix={onFix} onAddToDictionary={onAdd} />
-          <FirstRunCard
-            card={state.card}
-            search={state.pending === 'plagiarism'}
-            onAccount={() => dispatch({ type: 'account' })}
-            onChoose={(choice) =>
-              state.pending === 'plagiarism'
-                ? dispatch({ type: 'search-consent', choice: 'own_key' })
-                : dispatch({ type: 'consent', choice })
-            }
-            onTryAgain={() => dispatch({ type: 'try-again' })}
-          />
-        </>
-      )}
-
       {state.view === 'search-consent' && (
         <>
           <Findings session={session} onFix={onFix} onAddToDictionary={onAdd} />
@@ -639,6 +627,8 @@ export default function Popup() {
             onTopUp={() => dispatch({ type: 'account' })}
             onCopy={() => dispatch({ type: 'copy' })}
             onSettings={settings}
+            planClosed={Boolean(state.planClosed)}
+            canRetry={Boolean(state.retry)}
           />
           <Findings session={session} onFix={onFix} onAddToDictionary={onAdd} />
           <div className="buttons bar">

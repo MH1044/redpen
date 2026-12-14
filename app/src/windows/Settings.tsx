@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
-import { formatUsd, usageLine } from '../format'
+import { usageLine } from '../format'
 import {
   SETTINGS_OPEN_EVENT,
   STATUS_EVENT,
@@ -24,6 +24,8 @@ import {
   setProviders,
   settingsGet,
   settingsUpdate,
+  usageCountingGet,
+  usageCountingSet,
   usageMonth,
   type AboutInfo,
   type ChatChoice,
@@ -34,6 +36,7 @@ import {
   type SettingsPatch,
   type SettingsTab,
   type SettingsView,
+  type UsageCounting,
   type UsageMonth,
 } from '../ipc'
 import {
@@ -57,8 +60,9 @@ import {
   type ProvidersState,
 } from '../state/settings'
 import StyleSelect from '../components/StyleSelect'
+import { offersPlan } from '../state/popup'
 import Consent from './Consent'
-import FirstRunCard from './FirstRunCard'
+import PlanOffer from './PlanOffer'
 import Dictionary from './settings/Dictionary'
 
 declare global {
@@ -76,6 +80,12 @@ const CHECKING = 'Checking…'
 const START_WITH_OS = 'Start Redpen when I sign in'
 /** Settings → General: the daily update check, on until turned off (module 10). */
 const CHECK_FOR_UPDATES = 'Check for updates'
+/** Settings → Privacy: usage counting for publik (module 11, Scope 7). */
+const COUNT_MY_USE = 'Count my use for publik'
+const COUNT_MY_USE_TEXT =
+  'When Redpen starts, and every 30 minutes while it runs, it tells publik that it is running: the app, its version, Windows or Linux, and a random number for this computer. Never your text. This switch is shared by every publik app on this computer.'
+const COUNT_OFF_BY_ENVIRONMENT =
+  'Turned off by DO_NOT_TRACK or PUBLIK_TELEMETRY in your environment.'
 
 type Update = (patch: SettingsPatch) => Promise<boolean>
 
@@ -87,7 +97,8 @@ interface Wallet {
 
 /**
  * The Settings window (docs/PRODUCT.md §5): General, Providers, Privacy, Dictionary and About. Every change
- * goes through a command, which checks it and saves `settings.json`; the window never sees a key.
+ * goes through a command, which checks it and saves `settings.json`; the window never sees a key,
+ * and never an amount of money from publik (module 11).
  */
 export default function Settings() {
   const [target] = useState(() => settingsTarget(window.__REDPEN_SETTINGS_TARGET__))
@@ -532,19 +543,14 @@ function Providers({
           )}
         </>
       )}
-      {state.pane === 'first-run' && state.card && (
-        <FirstRunCard
-          card={state.card}
-          onAccount={(kind) => void openAccountLink(kind).catch(() => undefined)}
-          onChoose={(choice) => dispatch({ type: 'choose', choice, publikReady })}
-        />
-      )}
       {state.pane === 'publik' && settings && (
         <Publik
           settings={settings}
           status={status}
           wallet={wallet}
           update={update}
+          refreshStatus={refreshStatus}
+          onOwnKey={() => dispatch({ type: 'choose', choice: 'own_key', publikReady })}
           onDisconnected={() => {
             dispatch({ type: 'disconnected' })
             refreshStatus()
@@ -671,20 +677,31 @@ function WebSearch({
   )
 }
 
+/**
+ * publik API (module 03, module 11): the use line ("82% of your plan left · 40% prepaid left",
+ * never an amount of money), this month's actions counted on this computer, the account link,
+ * **Sign out of publik**, Rewrite quality, and while a 402 stands, its plan offer.
+ */
 function Publik({
   settings,
   status,
   wallet,
   update,
+  refreshStatus,
+  onOwnKey,
   onDisconnected,
 }: {
   settings: SettingsView
   status: ProviderStatus | null
   wallet: Wallet
   update: Update
+  refreshStatus: () => void
+  onOwnKey: () => void
   onDisconnected: () => void
 }) {
   const [usage, setUsage] = useState<UsageMonth | null>(null)
+  const [planClosed, setPlanClosed] = useState(false)
+  const [planProblem, setPlanProblem] = useState<string | null>(null)
 
   // This month's use, from this computer's own count (nothing is sent).
   useEffect(() => {
@@ -701,16 +718,33 @@ function Publik({
 
   const claim = status?.publik?.claim_state ?? 'anonymous'
   const account = accountButton(claim)
+  const credit = status?.credit && offersPlan(status.credit) ? status.credit : null
+  const getPlan = () => {
+    setPlanProblem(null)
+    openAccountLink('plan')
+      .then(() => {
+        setPlanClosed(true)
+        refreshStatus()
+      })
+      .catch((e) => setPlanProblem(asCommandError(e).message))
+  }
   return (
     <section className="provider" aria-label="publik API">
       <h2>publik API</h2>
-      {status?.balance_line && <p className="balance">{status.balance_line}</p>}
-      {usage && <p>{usageLine(usage.total_micros, usage.calls)}</p>}
+      {status?.use_line && <p className="use">{status.use_line}</p>}
+      {usage && <p>{usageLine(usage.calls)}</p>}
       {wallet.checking && <p className="hint">{CHECKING}</p>}
       {wallet.failure && (
         <p className="message" role="alert">
           {wallet.failure}
         </p>
+      )}
+      {credit && (
+        <div className="error-card" role="alert">
+          <p className="message">{credit.message}</p>
+          <PlanOffer offer={credit} onGetPlan={getPlan} onOwnKey={onOwnKey} closed={planClosed} />
+          {planProblem && <p className="message">{planProblem}</p>}
+        </div>
       )}
       <div className="buttons">
         <button
@@ -728,7 +762,7 @@ function Publik({
               .then(onDisconnected)
           }
         >
-          Disconnect
+          Sign out of publik
         </button>
       </div>
       <fieldset>
@@ -749,7 +783,7 @@ function Publik({
         <ul className="usage">
           {usage.by_feature.map((f) => (
             <li key={f.feature}>
-              {f.feature}: {f.calls} · {formatUsd(f.charge_micros)}
+              {f.feature}: {f.calls}
             </li>
           ))}
         </ul>
@@ -1021,7 +1055,73 @@ function Privacy({ settings, update }: { settings: SettingsView; update: Update 
           </div>
         </>
       )}
+      <UsageCountingSwitch />
       {line && <p className="notice">{line}</p>}
+    </>
+  )
+}
+
+/**
+ * "Count my use for publik" (module 11, Scope 7): on by default; writes `"usage": false` or
+ * `true` into publik's `consent.json`, shared by every publik app on this computer. Off and
+ * disabled, with a note, when `DO_NOT_TRACK` or `PUBLIK_TELEMETRY` turns counting off; not shown
+ * in a build without an app token, which counts nothing. Like the tab's other controls it is
+ * disabled while settings are read-only (the fieldset around the tab).
+ */
+function UsageCountingSwitch() {
+  const [counting, setCounting] = useState<UsageCounting | null>(null)
+  const [problem, setProblem] = useState<string | null>(null)
+
+  useEffect(() => {
+    let live = true
+    usageCountingGet()
+      .then((c) => {
+        if (live && c) setCounting(c)
+      })
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [])
+
+  if (!counting?.shown) return null
+  const byEnvironment = counting.switch === 'off_by_environment'
+  const on = counting.switch === 'on'
+  const change = (next: boolean) => {
+    // The environment decides; a disabled switch never writes.
+    if (byEnvironment) return
+    setProblem(null)
+    usageCountingSet(next)
+      .then((c) =>
+        setCounting(
+          c && typeof c === 'object' ? c : { shown: true, switch: next ? 'on' : 'off_by_setting' },
+        ),
+      )
+      .catch((e) => setProblem(asCommandError(e).message))
+  }
+
+  return (
+    <>
+      <h2>Usage counting</h2>
+      <label className="row">
+        <input
+          type="checkbox"
+          checked={on}
+          disabled={byEnvironment}
+          aria-describedby="count-my-use-text"
+          onChange={(e) => change(e.target.checked)}
+        />{' '}
+        {COUNT_MY_USE}
+      </label>
+      <p className="hint" id="count-my-use-text">
+        {COUNT_MY_USE_TEXT}
+      </p>
+      {byEnvironment && <p className="notice">{COUNT_OFF_BY_ENVIRONMENT}</p>}
+      {problem && (
+        <p className="message" role="alert">
+          {problem}
+        </p>
+      )}
     </>
   )
 }

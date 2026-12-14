@@ -8,9 +8,12 @@ every example in it has been run.
 Installing Redpen ("Installing, starting with the computer and updates", below) or building it
 from source (see `README.md`) gives:
 
+- **Sign in with publik** when Redpen starts ("The first start", below): like every app on
+  publik, an installed Redpen opens once you have signed in with publik;
 - a tray icon whose menu holds **Open Settings**; once publik API is set up on this computer, a
-  greyed-out line with the balance (below); **Pause Redpen**; and **Quit**; and, when a newer
-  version is out, a first line such as **Redpen 0.5.0 is available**;
+  greyed-out line with how much of your plan is left (below); **Pause Redpen**; and **Quit**; and,
+  when a newer version is out, a first line such as **Redpen 0.5.0 is available**. Until you have
+  signed in it holds only **Sign in with publik** and **Quit Redpen**;
 - the check shortcut, Ctrl+Alt+R: select text in any app, press it, and the popup opens next to
   the text with Harper's findings, the six rewrite actions and **Plagiarism check** (below). This works on Windows and
   on Linux with X11; on Linux with Wayland you copy the text first and paste the result yourself
@@ -62,13 +65,37 @@ Redpen asks nothing from then on.
 
 ## The first start
 
-The first time Redpen starts, a small window says: "Redpen checks your writing on this computer.
-Nothing you type leaves it until you ask for a rewrite, or for a check that needs the internet.
-Password fields and apps you block are never read." It shows the check shortcut and a **Close**
-button, and it never appears again. It asks for no choice: nothing about AI is asked until you
-press a rewrite button, and nothing of yours is sent when Redpen starts. An installed Redpen
-asks one thing on its own, which version is the newest (above), and Settings → General turns
-that off.
+**Sign in with publik.** Every app on publik opens with Sign in with publik, and so does an
+installed Redpen, every time it starts, before any window of its own and before the check shortcut
+works. A small window, **Sign in with publik**, says "Connecting to publik…" while Redpen sets this
+computer up with publik (the first time) and asks publik whether you have signed in. Once you
+have, the window closes and Redpen starts, and on later starts that takes a moment and nothing
+more. Otherwise it says "Redpen opens once you sign in with publik. The grammar check stays free
+and runs on this computer." with **Sign in with publik** and **Quit Redpen**.
+
+**Sign in with publik** opens publik's own page in a separate window, "Sign in with publik", where
+you sign in or create a publik account; meanwhile the small window says "Finish signing in in the
+publik window." That window keeps nothing once it closes, opens no other window, and its page can
+do nothing in Redpen. When you have signed in it closes by itself and Redpen starts. Close it
+yourself and Redpen asks publik again; if you have not signed in, **Sign in with publik** is
+offered again.
+
+When publik cannot be reached (no connection, or publik does not answer), the window says "publik
+is not reachable. Check your connection." with **Retry**; when publik refuses, it shows publik's
+message with **Retry**. Redpen never tries again by itself, and there is no other way in: without
+a connection to publik, Redpen does not start, also for the grammar check, which otherwise needs
+no connection at all. Close the small window and Redpen stays in the tray, whose menu then holds
+only **Sign in with publik** (which shows the window again) and **Quit Redpen**.
+
+Signing in sends none of your text. What it sends is listed under "publik API" below.
+
+**The welcome window.** The first time Redpen starts, once you have signed in, a small window says:
+"Redpen checks your writing on this computer. Nothing you type leaves it until you ask for a
+rewrite, or for a check that needs the internet. Password fields and apps you block are never
+read." It shows the check shortcut and a **Close** button, and it never appears again. It asks for
+no choice: nothing about AI is asked until you press a rewrite button. Besides signing in and
+counting its use for publik ("Privacy", below), an installed Redpen asks one thing on its own,
+which version is the newest (above), and Settings → General turns that off.
 
 ## Checking a selection
 
@@ -120,9 +147,9 @@ digits). Nothing is sent until you press one, and then one request to the provid
 The result shows the changes word by word, deletions struck through and insertions highlighted,
 with any warning above it (the table in "Rewriting a text" below). Under it:
 
-- the footer: on publik API the tier, what the call cost and your balance, for example
-  `publik-fast · $0.0002 · $3.12 of publik balance` (an answer Redpen remembered costs `$0.00`);
-  with your own key `Your own key · example-chat`; with a local model `Local · qwen2.5:14b`;
+- the footer: on publik API the tier and how much of your plan is left, for example
+  `publik-fast · 82% of your plan left`; with your own key `Your own key · example-chat`; with a
+  local model `Local · qwen2.5:14b`. Redpen never shows an amount of money for publik;
 - **Accept** (Enter, unless a warning says to check the result first; Ctrl+Enter always),
   **Copy** (Ctrl+Shift+C), **Another version**, which asks for a different rewrite (not for Fix
   grammar), and **Back** (Esc) to the findings.
@@ -134,7 +161,7 @@ findings stay usable under it:
 |---|---|
 | an answer that could not be used, publik API busy, no answer in time, your provider's own error | **Try again** |
 | publik API disconnected this computer | **Reconnect** |
-| a balance too low (the message is publik's own) | one link, **Sign in with publik** (or **Add a plan or pack** once linked), then "or use your own key or a local model in Settings" |
+| no plan, or no use left on it (the message is publik's own) | **Get a plan** and **Use my own key**, with publik's reasons when it gives them ("publik API", below); when publik offers no plan page, one link instead, **Add a plan or pack** (or **Sign in with publik** while not linked), then "or use your own key or a local model in Settings" |
 | a key refused, an unknown model, Ollama not running or without a model | **Open Settings**, at the right section |
 | Accept could not type into your app, or another app had the clipboard | **Copy** |
 | no connection, too many requests, a selection over 1,500 words | none: the message says what to do |
@@ -146,22 +173,21 @@ asks **Choose how Redpen uses AI**, with the text quoted under "publik API" belo
 buttons: **Continue with publik API**, **Use my own key** and **Use a local model** ("You can
 change this at any time in Settings → Providers."). The action you pressed waits.
 
-- **Continue with publik API** sets up this computer (one request). A new computer starts at
-  $0.00, so the action is not sent: the popup shows the balance line, what a rewrite costs,
-  **Sign in with publik** (which opens publik in your browser), "Your checks keep working. When
-  you have linked this computer, press Try again.", **Try again**, and "Or: Use my own key · Use a
-  local model". With a balance already there, the action runs at once.
+- **Continue with publik API** makes publik API your AI provider, and the action you pressed runs
+  at once. Signing in happened when Redpen started, so this sends nothing more; if publik needs a
+  plan first, its answer says so and offers **Get a plan** ("publik API", below).
 - **Use my own key** and **Use a local model** open Settings → Providers there; when it is set up,
   press **Try again** in the popup.
 
 **Settings → Providers** holds the same choice:
 
-- **publik API**: the balance line, "This month: $0.41 across 312 actions" (what this computer
-  spent through publik API this month), **Sign in with publik** or **Add a plan or pack**,
-  **Disconnect**, and Rewrite quality, Standard or Best (Best uses `publik-smart` once the
-  computer is linked). Choosing it on a computer that is not set up shows the same consent text,
-  then the same card without Try again: the next rewrite uses the new set-up. Opening Settings
-  reads the balance from publik API, only while it is your chosen provider; meanwhile it says
+- **publik API**: how much of your plan is left ("82% of your plan left · 40% prepaid left"), "This
+  month: 312 actions" (how many actions this computer sent through publik API this month),
+  **Sign in with publik** or **Add a plan or pack**, **Sign out of publik**, and Rewrite quality,
+  Standard or Best (Best uses `publik-smart` once the computer is linked). After publik refused an
+  action for want of a plan, it shows that message with **Get a plan** and **Use my own key**.
+  Choosing it on a computer that is not set up shows the same consent text first. Opening Settings
+  asks publik API how much is left, only while it is your chosen provider; meanwhile it says
   "Checking…", and "Can't reach publik API right now." when it can't.
 - **Your own key**: the base URL (it must start with `https://`, or be `http://localhost` for a
   server on this computer: "Use an https:// address (or http://localhost for a server on this
@@ -184,8 +210,14 @@ What leaves this computer, and when:
   words each go to the web search you chose, none of them holding an email address, a phone
   number, an IBAN, a card number or a long number; never the rest of the selection. Redpen
   never opens a result page.
-- **Setting up publik API**, **Test** and **Check Ollama**: one request each, when you press them
-  (Ollama's stays on this computer).
+- **Signing in with publik**, when Redpen starts: setting this computer up with publik (the first
+  time) and asking whether you have signed in; none of your text ("publik API", below).
+- **Counting your use for publik**, once you have signed in: when Redpen starts and every 30
+  minutes while it runs, it tells publik that it is running: the app, its version, Windows or
+  Linux, the processor type, and a random number for this computer, shared by every publik app on
+  it. Never your text.
+- **Test** and **Check Ollama**: one request each, when you press them (Ollama's stays on this
+  computer).
 
 Settings → Privacy:
 
@@ -198,10 +230,19 @@ Settings → Privacy:
 - **Keep a log of what was sent** (off by default): each request's time, provider, action, model
   and exactly the text sent, kept for seven days, with **Clear the log**. A plagiarism check
   adds one line per search, with the phrase that was searched.
+- **Count my use for publik** (on by default, in an installed Redpen): "When Redpen starts, and
+  every 30 minutes while it runs, it tells publik that it is running: the app, its version,
+  Windows or Linux, and a random number for this computer. Never your text. This switch is shared
+  by every publik app on this computer." Turning it off writes `"usage": false` into `consent.json`
+  in the publik folder (`%LOCALAPPDATA%\publik\` on Windows, `~/.config/publik/` on Linux), which
+  every publik app reads; the next count is not sent. When `DO_NOT_TRACK` is set (to anything but
+  empty, `0` or `false`) or `PUBLIK_TELEMETRY` is `0`, `false` or `off` in your environment, nothing
+  is counted, and the switch shows off and greyed out with "Turned off by DO_NOT_TRACK or
+  PUBLIK_TELEMETRY in your environment."
 
-The update check ("Installing, starting with the computer and updates", above) is the one
-request Redpen makes without a button: one question a day about the newest version, which you
-can turn off in Settings → General.
+Besides signing in and counting your use for publik, the update check ("Installing, starting with
+the computer and updates", above) is the one request Redpen makes without a button: one question
+a day about the newest version, which you can turn off in Settings → General.
 
 Settings → About shows the version, the licence (MIT OR Apache-2.0) and, under **Third-party
 licences**, everything Redpen is built with: each library, tool and model with its licence and
@@ -210,8 +251,9 @@ when it is built, so it is the list of the version you run.
 
 ## Checking a text on this computer
 
-Redpen checks English with Harper, a grammar checker that runs on this computer: no account, no
-key, no connection, and nothing leaves the computer. The command-line tool runs the same check on
+Redpen checks English with Harper, a grammar checker that runs on this computer: the check needs
+no key and no connection, and nothing of it leaves the computer (an installed Redpen signs in
+with publik when it starts; the command-line tool never does). The command-line tool runs the same check on
 a file. Save a text in a UTF-8 file, then:
 
 ```sh
@@ -428,15 +470,18 @@ kept.
 ## publik API
 
 publik API is one of the three ways Redpen rewrites text: it needs no key of your own and is
-paid from a publik balance, in dollars. Your own key and a local model stay just as available,
-and checking never needs any of them. The screens that set it up are in "Choosing how Redpen
-uses AI" above; underneath them, this is how it works.
+paid through your publik plan. Your own key and a local model stay just as available for
+rewrites, and checking never needs any of them. The screens are in "The first start" and
+"Choosing how Redpen uses AI" above; underneath them, this is how it works.
 
-**Nothing at launch.** Redpen sends nothing to publik API when it starts, unless publik API is
-your chosen AI provider and this computer is already set up; then it reads your balance once
-(`GET /wallet`), and again when Settings opens. With your own key or a local model chosen it
-never contacts publik, even if this computer was set up before. The choice is asked at the first
-AI action, never at launch, on a screen titled **Choose how Redpen uses AI**:
+**At launch.** An installed Redpen signs in with publik every time it starts ("The first start",
+above): the first time it sets this computer up (below), then it asks publik once whether you
+have signed in (`GET /wallet`), again each time publik's sign-in window closes, and again on
+**Retry**. None of these carries your text, and none is sent again by itself. Once you have
+signed in it counts its use for publik (below). Redpen also asks publik how much of your plan is
+left when Settings opens while publik API is your AI provider. Which AI provider rewrites your text
+is still asked at the first AI action, never at launch, on a screen titled **Choose how Redpen uses
+AI**:
 
 > Checking is done on this computer and needs no AI. Only the text you select and the action you
 > choose go through publik's servers, and only when you press a rewrite button.
@@ -445,31 +490,53 @@ AI action, never at launch, on a screen titled **Choose how Redpen uses AI**:
 > them and keeps no request bodies beyond a 24-hour fingerprint that stops a request being
 > charged twice. The AI provider's own abuse monitoring applies.
 
-**Setting up this computer.** **Continue with publik API** sends one request, `POST /installs`,
-with Redpen's name and version, `windows` or `linux`, the processor type, the label `Windows PC`
-or `Linux PC` (never your computer's name), a random install id, and which disclosure you saw.
+**Setting up this computer.** The first start sends one request, `POST /installs`, with Redpen's
+name and version, `windows` or `linux`, the processor type, the label `Windows PC` or `Linux PC`
+(never your computer's name), a random install id, and which disclosure version Redpen shows.
 The key it gets back is kept at `%LOCALAPPDATA%\publik\apps\redpen.json` on Windows and
 `~/.config/publik/apps/redpen.json` on Linux, readable only by you. It travels only in the
 `Authorization` header of publik API requests and is never shown, logged, written to the status
-file or handed to Redpen's window. publik API then becomes your AI provider.
+file or handed to Redpen's window. **Continue with publik API**, at your first AI action, makes
+publik API your AI provider and sends nothing more.
 
-**Your balance.** A new computer starts at $0.00, so the action you pressed is not sent yet;
-linking the computer to a publik account (**Sign in with publik**) gives $0.05 of free use once,
-and after that a plan or a pack adds more. The balance line reads
-`$0.00 · link this computer for $0.05 of free use` until then, and afterwards, for example,
-`$3.12 of publik balance` (below one cent, four decimals: `$0.0021 of publik balance`), rounded
-down. The tray menu shows it, greyed out, under **Open Settings**, and updates after every
-publik API answer. What each answer cost is added to a count per day and action on this computer.
+**How much is left.** Redpen shows your publik use only as a share, never as an amount of money:
+"82% of your plan left", "40% prepaid left", or both, joined by " · " (whole numbers, rounded
+down), as publik reports them. Without a plan or prepaid money there is no line. The tray menu
+shows it, greyed out, under **Open Settings**, and so do the footer of a result, the plagiarism
+report and Settings → Providers. How many actions went through publik API is counted per day and
+action on this computer ("This month: 312 actions").
 
-**Disconnect** asks publik API to revoke this computer's key, then forgets the key even when
-publik does not answer. The install id stays, so reconnecting does not count as a new computer.
+**When publik needs a plan.** When publik refuses an action because there is no plan, or nothing
+left on it, the popup shows publik's message and, when publik says why, "Why you may need credit",
+its reason, "Credit powers these features:" and the list it gives. **Get a plan** shows publik's
+plan page in the same kind of separate window as the sign-in; when you close it Redpen asks publik
+again how much is left and offers **Try again**. **Use my own key** opens Settings → Providers at
+your own key. The plan page's address stays in memory for 30 minutes and is never written to
+disk; after that **Get a plan** asks publik for a fresh one. When publik sends no plan page, the
+popup shows one link instead, to publik's page in your browser.
+
+**Counting your use for publik.** Once you have signed in, Redpen sends publik one short message
+when it starts (`app_opened`) and one every 30 minutes while it runs (`active_session`):
+`POST https://publikhq.com/api/v1/telemetry` with this computer's key and exactly
+`{"v": 1, "app": "redpen", "install_id": "<random id>", "event": "app_opened", "app_version":
+"0.1.0", "os": "windows", "arch": "x64"}`. The id is a random number kept in `telemetry.json` in the
+publik folder and shared by every publik app on this computer. Publik's answer is ignored and
+nothing is sent again. Settings → Privacy → **Count my use for publik**, `DO_NOT_TRACK` and
+`PUBLIK_TELEMETRY` turn it off ("Privacy", above). With `PUBLIK_TELEMETRY_DEBUG=1` Redpen prints
+one line per message to the terminal it was started from, for example
+`publik-telemetry: app_opened -> 204`.
+
+**Sign out of publik** (Settings → Providers) asks publik API to revoke this computer's key, then
+forgets the key even when publik does not answer, closes Redpen's windows, lets go of the check
+shortcut and shows **Sign in with publik** again. The install id stays, so signing in again does
+not count as a new computer.
 
 **When something goes wrong.** A publik API request is never sent again by itself: publik may
 still charge a call it has started, so a failure offers **Try again** instead.
 
 | When | Message |
 |---|---|
-| the balance does not cover the request | publik's own message, with one link (**Sign in with publik** while the computer is not linked, **Add a plan or pack** after), then "or use your own key or a local model in Settings" |
+| no plan, or nothing left on it | publik's own message, with its reasons, **Get a plan** and **Use my own key** (above); when publik sends no plan page, one link (**Sign in with publik** while the computer is not linked, **Add a plan or pack** after), then "or use your own key or a local model in Settings" |
 | publik API no longer accepts this computer's key | publik API disconnected this computer. (with **Reconnect**) |
 | too many requests | publik's own message |
 | publik API is busy | publik API is busy; try again in a moment |
@@ -482,7 +549,8 @@ still charge a call it has started, so a failure offers **Try again** instead.
 **Builds from source.** A build can set up publik API only with the project's app token, which
 the maintainer adds once (`docs/PUBLIK-INTEGRATION.md` §2). Until then every build says "This
 build has no publik API app token. Use your own key for now." and your own key and a local model
-work as usual.
+work as usual. Such a build has no sign-in at start, counts nothing and shows no "Count my use
+for publik" switch.
 
 **Checking a build.** With `PUBLIK_SELF_TEST` set, the app prints one line and exits before it
 opens anything. With a token it sets up this computer for real and reads the balance; without
@@ -741,8 +809,8 @@ not clear, is treated as English: it is checked, and a rewrite names your dialec
 ## Checking for plagiarism
 
 Select at least 40 words (at most 1,500), press the check shortcut, and in the popup press
-**Plagiarism check** (key 7). The button's tooltip says what it can cost: "Up to 8 searches · up
-to $0.08 with publik API". Nothing is searched until you press it.
+**Plagiarism check** (key 7). The button's tooltip says how much it searches: "Up to 8 searches
+with publik API". Nothing is searched until you press it.
 
 ### What is searched
 
@@ -774,10 +842,10 @@ The first time you press Plagiarism check, the popup asks **Choose how Redpen se
 > A plagiarism check sends up to eight short phrases from the text you selected, each at most
 > twelve words, to a web search, and nothing else. It runs only when you press Plagiarism check.
 
-- **Continue with publik API** (or **Use publik API**, once this computer is set up, with "publik
-  API charges one cent a search, at most $0.08 a check."). A new computer starts at $0.00, so the
-  check is not sent: the popup shows the balance line, **Sign in with publik**, **Try again**
-  for when you have linked this computer, and "Or: Use my own search key".
+- **Continue with publik API** (or **Use publik API**, once this computer is set up, with "Each
+  search uses some of your publik plan, at most 8 a check."). The check runs at once; if publik
+  needs a plan first, the report says so and offers **Get a plan** ("When a search fails",
+  below).
 - **Use my own search key** opens Settings → Providers → Web search, where you paste a Brave
   Search API key into "Brave Search API key (for plagiarism checking)" and press **Save search
   key**. **Test search key** sends one search for the word `redpen` and answers "Works." or the
@@ -825,10 +893,10 @@ When the search gave no date, APA writes "(n.d.)" in its place, MLA leaves the d
 Chicago writes "Accessed October 26, 2026." in its place. A citation is built from the search result alone, so check the title and the date against
 the page.
 
-The last line says who searched and what it cost: "Searched with publik API · 8 searches · $0.08 ·
-$3.04 of publik balance", or "Searched with your Brave Search API key · 8 searches". Redpen
-remembers search results as long as it remembers AI answers (Settings → Privacy), so checking the
-same text again sends nothing and costs $0.00.
+The last line says who searched and how much: "Searched with publik API · 8 searches · 82% of your
+plan left", or "Searched with your Brave Search API key · 8 searches". Redpen remembers search
+results as long as it remembers AI answers (Settings → Privacy), so checking the same text again
+sends nothing.
 
 ### When a search fails
 
@@ -837,7 +905,7 @@ what finished and says "Stopped after 2 of 8 searches", with the reason:
 
 | What happened | The report says |
 |---|---|
-| the publik balance ran out | publik's own message, one link (**Sign in with publik**, or **Add a plan or pack** once linked), and "Or use your own search key in Settings." |
+| publik needs a plan, or nothing is left on it | publik's own message, with its reasons, **Get a plan** (then **Try again** once the plan page closes) and **Use my own key**, which opens your Brave Search API key's section; when publik sends no plan page, one link (**Sign in with publik**, or **Add a plan or pack** once linked), and "Or use your own search key in Settings." |
 | the search provider behind publik API failed for one sentence | "The search provider failed for this sentence; nothing was charged." The check goes on, and **Try again** searches only that sentence |
 | publik API disconnected this computer | "publik API disconnected this computer." with **Reconnect** |
 | publik API is busy, or did not answer | "publik API is busy; try again in a moment" or "publik API did not answer within 30 seconds. Try again.", with **Try again** |

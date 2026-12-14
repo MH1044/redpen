@@ -1,0 +1,8 @@
+# Clippy settings for every crate of the workspace.
+#
+# A publik 402 carries its plan offer (docs/modules/11-publik-sign-in-and-usage.md, Interfaces:
+# `AiError::NeedsCredit` and `SearchError::NeedsCredit` gain `plan_embed_url`, `embed_url`, `why`
+# and `features`), which makes those errors 144 bytes. An error is returned at most once per user
+# action, never in a loop, so errors may take up to 160 bytes instead of boxing the fields the
+# interface names.
+large-error-threshold = 160

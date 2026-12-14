@@ -119,9 +119,12 @@ export function progressLine(s: { done: number; total: number; provider: SearchK
 /** The line shown before the first progress event arrives. */
 export const SEARCHING = 'Searching…'
 
-/** The button and its tooltip (Scope 11). */
+/**
+ * The button and its tooltip (Scope 11). The tooltip names no amount of money
+ * (docs/modules/11-publik-sign-in-and-usage.md, Scope 10).
+ */
 export const PLAGIARISM_LABEL = 'Plagiarism check'
-export const PLAGIARISM_TOOLTIP = 'Up to 8 searches · up to $0.08 with publik API'
+export const PLAGIARISM_TOOLTIP = 'Up to 8 searches with publik API'
 
 /** Always shown below the sources (Scope 7). */
 export const DISCLAIMER =

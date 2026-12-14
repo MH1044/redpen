@@ -27,8 +27,11 @@ on:
 permissions:
   contents: read
 
+# DO_NOT_TRACK: a build machine never counts as a user of a publik app (Publik's telemetry guide;
+# module 11), so usage counting is off for every program started here.
 env:
   RELEASE_VERSION: ${{ inputs.version || github.ref_name }}
+  DO_NOT_TRACK: 1
 
 jobs:
   check:

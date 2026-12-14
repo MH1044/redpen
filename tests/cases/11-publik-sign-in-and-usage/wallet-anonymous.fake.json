@@ -1,0 +1,20 @@
+{
+  "about": "GET /wallet, 200, for an install nobody has signed in on yet: claim_state anonymous, with an embed_url of its own, different from the POST /installs one, so a test can tell which the sign-in window opens (the spec, Scope 3: the latest GET /wallet's). No plan and no top-up, so the three plan shares and prepaid_remaining_percent are null (/developers, GET /wallet fields). Every value is invented.",
+  "status": 200,
+  "headers": {
+    "x-publik-balance": "0",
+    "x-publik-claim-state": "anonymous"
+  },
+  "body": {
+    "object": "wallet",
+    "balance_micros": 0,
+    "claim_state": "anonymous",
+    "claim_url": "https://publikhq.com/claim/fake-claim-token",
+    "embed_url": "https://publikhq.com/embed/sign-in/fake-wallet-ticket",
+    "add_credit_url": "https://publikhq.com/account/add-credit",
+    "used_percent": null,
+    "remaining_percent": null,
+    "resets_at": null,
+    "prepaid_remaining_percent": null
+  }
+}

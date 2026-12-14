@@ -1,6 +1,7 @@
 import { useState, type MouseEvent } from 'react'
 import Sources from '../components/Sources'
 import type { CitationStyle, PlagiarismReport } from '../ipc'
+import { offersPlan } from '../state/popup'
 import {
   SEARCHING,
   citationStyleOf,
@@ -9,6 +10,7 @@ import {
   stopLinkLabel,
   type PlagiarismState,
 } from '../state/plagiarism'
+import PlanOffer from './PlanOffer'
 
 /** What the plagiarism view asks its window to do; each names a result by id, never an address. */
 export interface PlagiarismActions {
@@ -23,15 +25,23 @@ export interface PlagiarismActions {
   /** The whole check again (finished searches come from the cache). */
   onTryAgain: () => void
   onReconnect: () => void
-  /** publik API's one link after a 402. */
+  /** publik API's one link after a 402 without a plan address. */
   onTopUp: () => void
+  /**
+   * **Get a plan** after a 402 with a plan address (module 11): resolves once the plan window has
+   * closed, and Try again is offered.
+   */
+  onGetPlan?: () => Promise<unknown>
+  /** **Use my own key** after a 402 with a plan address: Settings → Providers. */
+  onOwnKey?: () => void
 }
 
 /**
  * The plagiarism check in the popup (docs/modules/09-plagiarism-check.md, Scope 5, 7, 11 and 12):
  * the progress line with Cancel while it searches, then the report: the text with each searched
  * sentence marked, the summary, the lines for what was not checked, the chosen sentence's
- * sources, and the footer that says who searched and what it cost.
+ * sources, and the footer that says who searched, how many searches ran and, on publik API, the
+ * use line (never an amount of money, module 11).
  */
 export default function Plagiarism({
   text,
@@ -160,16 +170,39 @@ export default function Plagiarism({
 }
 
 /**
- * Why the check stopped (Scope 12): the message and at most one way out. A 402 has exactly one
- * link, opened by the shell as the `top_up` link; its message already names the own search key
- * as the alternative.
+ * Why the check stopped (Scope 12): the message and its way out. A 402 with a plan address shows
+ * publik's plan offer (module 11: the why and the features, **Get a plan**, **Use my own key**,
+ * then Try again once the plan window has closed); a 402 without one has exactly one link, opened
+ * by the shell as the `top_up` link, and its message already names the own search key as the
+ * alternative.
  */
 function Stop({ report, actions }: { report: PlagiarismReport; actions: PlagiarismActions }) {
+  const [planClosed, setPlanClosed] = useState(false)
   const stop = report.stop
   if (!stop) return null
   const openTopUp = (e: MouseEvent) => {
     e.preventDefault()
     actions.onTopUp()
+  }
+  const onGetPlan = actions.onGetPlan
+  const plan = report.credit && offersPlan(report.credit) && onGetPlan ? report.credit : null
+  if (plan && onGetPlan) {
+    return (
+      <section className="error-card" role="alert">
+        <p className="message">{stop.message}</p>
+        <PlanOffer
+          offer={plan}
+          onGetPlan={() => {
+            void onGetPlan()
+              .then(() => setPlanClosed(true))
+              .catch(() => undefined)
+          }}
+          onOwnKey={() => actions.onOwnKey?.()}
+          closed={planClosed}
+          onTryAgain={actions.onTryAgain}
+        />
+      </section>
+    )
   }
   return (
     <section className="error-card" role="alert">

@@ -1,7 +1,9 @@
-// Unit tests of the helpers beside `formatUsd` (whose own cases are in 06-format.test.ts).
+// Unit tests of the number helpers. Module 11 removed the dollar format (`formatUsd`, module 06):
+// no window shows an amount of money from publik, and this month's use is a count of actions.
 
 import { describe, expect, it } from 'vitest'
-import { formatUsd, groupThousands, usageLine } from './format'
+import * as format from './format'
+import { groupThousands, usageLine } from './format'
 
 describe('groupThousands', () => {
   it('puts a comma every three digits', () => {
@@ -12,25 +14,23 @@ describe('groupThousands', () => {
   })
 })
 
-describe('formatUsd at its edges', () => {
-  it('never shows a negative or broken amount', () => {
-    expect(formatUsd(-5)).toBe('$0.00')
-    expect(formatUsd(Number.NaN)).toBe('$0.00')
+describe('usageLine', () => {
+  it('is the number of this month’s actions, with no amount of money', () => {
+    expect(usageLine(312)).toBe('This month: 312 actions')
+    expect(usageLine(1)).toBe('This month: 1 action')
+    expect(usageLine(0)).toBe('This month: 0 actions')
+    expect(usageLine(4_521)).toBe('This month: 4,521 actions')
+    for (const n of [0, 1, 312, 4_521]) expect(usageLine(n)).not.toContain('$')
   })
 
-  it('rounds to the place it shows', () => {
-    expect(formatUsd(49)).toBe('$0.0000')
-    expect(formatUsd(50)).toBe('$0.0001')
-    expect(formatUsd(14_999)).toBe('$0.01')
-    expect(formatUsd(15_000)).toBe('$0.02')
+  it('never shows a negative or broken count', () => {
+    expect(usageLine(-3)).toBe('This month: 0 actions')
+    expect(usageLine(Number.NaN)).toBe('This month: 0 actions')
   })
 })
 
-describe('usageLine', () => {
-  it('is this month’s total and the number of actions (docs/PUBLIK-INTEGRATION.md §9)', () => {
-    expect(usageLine(410_000, 312)).toBe('This month: $0.41 across 312 actions')
-    expect(usageLine(210, 1)).toBe('This month: $0.0002 across 1 action')
-    expect(usageLine(0, 0)).toBe('This month: $0.00 across 0 actions')
-    expect(usageLine(12_340_000, 4_521)).toBe('This month: $12.34 across 4,521 actions')
+describe('the money format', () => {
+  it('is gone from the interface (module 11, Scope 10)', () => {
+    expect(Object.keys(format)).not.toContain('formatUsd')
   })
 })

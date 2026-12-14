@@ -1862,7 +1862,7 @@ fn t16_the_search_consent_shows_its_strings_exactly() {
     assert_eq!(info["disclosure"], Value::Null);
     assert_eq!(
         info["cost_line"],
-        "publik API charges one cent a search, at most $0.08 a check."
+        "Each search uses some of your publik plan, at most 8 a check."
     );
     // Contract §9: money is in dollars.
     assert!(!info.to_string().to_lowercase().contains("credit"));
@@ -1871,10 +1871,8 @@ fn t16_the_search_consent_shows_its_strings_exactly() {
 // Scope 7 and 11: the two fixed strings of the report view.
 #[test]
 fn s_the_tooltip_and_the_disclaimer_read_as_the_spec_says() {
-    assert_eq!(
-        api::button_tooltip(),
-        "Up to 8 searches · up to $0.08 with publik API"
-    );
+    // Module 11, Scope 10: no amount of money in the tooltip.
+    assert_eq!(api::button_tooltip(), "Up to 8 searches with publik API");
     assert_eq!(
         api::disclaimer(),
         "Redpen compares your text with search result snippets and does not open the pages. A match means the words appear on the web, not that they were copied. Check a citation against the page before you use it."

@@ -3,7 +3,8 @@
 Fix or rewrite your writing in any app on Windows and Linux: select text and press a hotkey for
 instant local grammar checks, AI rewrites on request, and a plagiarism check with citations. Free
 and open source. Nothing you type leaves your computer unless you ask for a rewrite, or for a
-check that needs the web.
+check that needs the web. Like every app on publik, an installed Redpen opens with **Sign in with
+publik** and counts its use for publik, with none of your text in either.
 
 **Status: pre-alpha.** On Windows and on Linux with X11, Redpen works as a tray app: select text in any app, press
 Ctrl+Alt+R, and a popup next to the text shows Harper's findings, checked on this computer, with
@@ -17,9 +18,15 @@ result page. A spelling finding on a word you use can be
 added to your personal dictionary with one click, and the dictionary is managed, imported and
 exported as text in Settings; rewrites can follow a style preset (Plain English, Academic or
 Business); and for text in another language the popup says that checks are for English only,
-while rewrites keep the text's language. The first AI action asks how Redpen should
-use AI; Settings holds the shortcut, the dialect, the default style, the dictionary, the providers
-and the privacy options. Emails,
+while rewrites keep the text's language. A build with the project's app token opens with Sign in
+with publik before any window of its own and before the shortcut works, with Retry when publik
+cannot be reached; once you have signed in it tells publik when it starts and every 30 minutes
+that it is running (the app, its version, the system and a random number, never your text), which
+Settings → Privacy, `DO_NOT_TRACK` or `PUBLIK_TELEMETRY` turns off. publik use shows as a share of
+your plan ("82% of your plan left"), never as an amount of money, and when publik needs a plan the
+popup offers **Get a plan** inside Redpen and **Use my own key**. The first AI action asks how
+Redpen should use AI; Settings holds the shortcut, the dialect, the default style, the
+dictionary, the providers and the privacy options. Emails,
 phone numbers, IBANs and card numbers are replaced by markers before anything is sent, and every
 answer is checked before it is shown. The capture reads the selection through the clipboard,
 refuses password fields, password managers and windows running as administrator before any key
@@ -40,9 +47,10 @@ tells you in the tray menu when a newer version is out, without downloading anyt
 
 Redpen replaces Grammarly and QuillBot for checking and rewriting, without a subscription and
 without routing everything you type through someone's servers. The always-on part is Harper, a
-grammar checker that runs on this computer and needs no account, key or connection. A model is
-only called on an explicit action, a rewrite button or Plagiarism check, through the publik API,
-your own key, or a local model, and every AI answer is checked before you see it. A paragraph
+grammar checker that runs on this computer and needs no key or connection once Redpen has started
+(an installed Redpen signs in with publik at start). A model is only called on an explicit action,
+a rewrite button or Plagiarism check, through the publik API, your own key, or a local model, and
+every AI answer is checked before you see it. A paragraph
 rewrite costs about $0.002 on publik API and a plagiarism check at most $0.08
 (`docs/PUBLIK-INTEGRATION.md` §8).
 
@@ -65,7 +73,10 @@ click **More info**, then **Run anyway**. Some antivirus tools flag unsigned app
 keystrokes; Redpen types your accepted text into the app you were in, so a warning there is
 expected (`RELEASING.md`).
 
-Redpen starts in the tray. It starts when you sign in only if you turn on Settings → General →
+Redpen opens with **Sign in with publik**: sign in with your publik account in the window it
+opens, and Redpen starts in the tray. Without a connection to publik it says "publik is not
+reachable. Check your connection." with **Retry**. It starts when you sign in to your computer
+only if you turn on Settings → General →
 **Start Redpen when I sign in**. Once a day it asks GitHub which version is the newest, with a
 request that says only which version of Redpen is asking (`SECURITY.md`); a newer version adds
 "Redpen 0.5.0 is available" to the tray menu, which opens the release page in your browser.
@@ -104,8 +115,11 @@ cargo run -p redpen-app
 ```
 
 It starts in the tray, registers the check shortcut, and shows the welcome window on the first
-start. `cargo run -p redpen-app -- --smoke` starts it, waits for the hidden popup window to report
-ready, and exits 0: the launch check continuous integration runs. With `PUBLIK_SELF_TEST=1` set,
+start. A build with the project's app token (in `app/src-tauri/publik-app-token.txt`, or
+`PUBLIK_APP_TOKEN`) first shows Sign in with publik and counts its use once you have signed in;
+set `DO_NOT_TRACK=1` to turn the counting off on a development machine. A build without the token
+has neither. `cargo run -p redpen-app -- --smoke` starts it without the sign-in, waits for the
+hidden popup window to report ready, and exits 0: the launch check continuous integration runs. With `PUBLIK_SELF_TEST=1` set,
 the app instead prints one `publik self-test:` line and exits before opening anything
 (`docs/HANDBOOK.md`, publik API).
 

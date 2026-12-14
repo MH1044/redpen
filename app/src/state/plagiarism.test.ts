@@ -142,7 +142,8 @@ describe('the report', () => {
     expect(sourceDate('2026-09-30')).toBe('2026-09-30')
     expect(sourceDate('3 days ago')).toBeNull()
     expect(sourceDate(null)).toBeNull()
-    expect(PLAGIARISM_TOOLTIP).toBe('Up to 8 searches · up to $0.08 with publik API')
+    // Module 11 (Scope 10): the tooltip names no amount of money.
+    expect(PLAGIARISM_TOOLTIP).toBe('Up to 8 searches with publik API')
     expect(DISCLAIMER).toBe(
       'Redpen compares your text with search result snippets and does not open the pages. A match means the words appear on the web, not that they were copied. Check a citation against the page before you use it.',
     )
@@ -212,16 +213,16 @@ describe('the popup around the plagiarism view', () => {
     expect(failed.effects).toEqual([])
   })
 
-  it('the first-run card of a pending check offers the own search key, not a local model', () => {
-    const card = { run_pending: false, claim_state: 'anonymous' } as never
-    const state: PopupState = { view: 'first-run', session: SESSION, pending: 'plagiarism', card }
+  it('set up just now at $0.00, the check still runs at once: no first-run card (module 11)', () => {
+    const state: PopupState = { view: 'search-consent', session: SESSION, info: null }
+    const zero = reducePopup(state, {
+      type: 'connected',
+      outcome: { run_pending: false, claim_state: 'anonymous' } as never,
+    })
+    expect(zero.state.view).toBe('plagiarism')
+    expect(zero.effects).toEqual([CHECK])
     const own = reducePopup(state, { type: 'search-consent', choice: 'own_key' })
     expect(own.effects).toEqual([{ call: 'open_settings', tab: 'providers', section: 'search' }])
-    // The computer is set up already: Continue has nothing to do there.
-    expect(reducePopup(state, { type: 'search-consent', choice: 'publik' }).effects).toEqual([])
-    expect(reducePopup(state, { type: 'account' }).effects).toEqual([
-      { call: 'open_account_link', kind: 'claim' },
-    ])
   })
 
   it('the message after a cancelled consent points at Settings → Providers → Web search', () => {
@@ -244,7 +245,7 @@ describe('Settings → Providers → Web search', () => {
       'Plagiarism checks search with your Brave Search API key.',
     )
     expect(webSearchLine(false, 'publik', true)).toBe(
-      'Plagiarism checks search with publik API: one cent a search, at most $0.08 a check.',
+      'Plagiarism checks search with publik API: at most 8 searches a check.',
     )
     for (const [search, ready] of [
       [null, true],

@@ -1,7 +1,8 @@
 //! Settings commands (docs/ARCHITECTURE.md §5): `settings_get`, `settings_update`,
 //! `own_key_save`, `own_key_clear`, `search_key_save`, `search_key_clear` (module 09),
 //! `provider_test`, `local_models`, `usage_month`, `sent_log_list`, `sent_log_clear`,
-//! `cache_clear` and `app_pause`.
+//! `cache_clear`, `app_pause`, and `usage_counting_get` and `usage_counting_set` (module 11:
+//! Settings → Privacy, "Count my use for publik").
 //!
 //! The rules are in [`SettingsService`], without Tauri, so tests drive it with a fake hotkey
 //! registrar and keyboard layout: a patch is merged into the settings and checked; a new check
@@ -30,8 +31,11 @@ use super::CommandError;
 use crate::AppState;
 use crate::autostart::{self, AUTOSTART_FAILED, Autostart};
 use crate::hotkeys::{HotkeyError, HotkeyRegistrar, Hotkeys, KeyboardLayout};
-use crate::publik::SharedSettings;
+use crate::publik::{SharedSettings, UsageCounter, UsageSwitch};
 use crate::windows::SettingsTarget;
+
+/// `usage_counting_set` when `consent.json` cannot be written.
+pub const USAGE_NOT_SAVED: &str = "Redpen could not save this choice. Try again.";
 
 /// The own key's address must be `https://`, or `http://` on this computer.
 pub const INVALID_URL: &str =
@@ -116,6 +120,66 @@ pub struct FeatureUsage {
     pub feature: String,
     pub calls: u64,
     pub charge_micros: u64,
+}
+
+/// What the `usage_month` command returns: this month's publik API actions, counted, without
+/// what they cost (module 11, Scope 10: no amount of money derived from publik in any window).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct UsageCounts {
+    pub calls: u64,
+    pub by_feature: Vec<FeatureCount>,
+}
+
+/// One feature's line of [`UsageCounts`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FeatureCount {
+    pub feature: String,
+    pub calls: u64,
+}
+
+impl From<&UsageMonth> for UsageCounts {
+    fn from(m: &UsageMonth) -> Self {
+        Self {
+            calls: m.calls,
+            by_feature: m
+                .by_feature
+                .iter()
+                .map(|f| FeatureCount {
+                    feature: f.feature.clone(),
+                    calls: f.calls,
+                })
+                .collect(),
+        }
+    }
+}
+
+/// What `usage_counting_get` returns: the switch, and whether Settings → Privacy shows it (only
+/// in a build with an app token).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct UsageCounting {
+    pub switch: UsageSwitch,
+    pub shown: bool,
+}
+
+/// What `usage_counting_get` answers for this switch, in a build with (`shown`) or without an
+/// app token.
+pub fn usage_counting_view(switch: UsageSwitch, shown: bool) -> UsageCounting {
+    UsageCounting { switch, shown }
+}
+
+/// The usage switch as Settings → Privacy shows it.
+pub fn usage_counting(usage: &UsageCounter) -> UsageCounting {
+    usage_counting_view(usage.switch(), usage.shown())
+}
+
+/// "Count my use for publik" turned on or off: `"usage": on` in the shared `consent.json`.
+pub fn set_usage_counting(usage: &UsageCounter, on: bool) -> Result<UsageCounting, CommandError> {
+    usage.set(on).map_err(|_| {
+        tracing::warn!("consent.json could not be written");
+        CommandError::invalid(USAGE_NOT_SAVED)
+    })?;
+    tracing::info!("usage_counting_changed");
+    Ok(usage_counting(usage))
 }
 
 /// `{"kind": "Invalid", "message", "field"}` for a setting that cannot take a value.
@@ -394,13 +458,20 @@ impl SettingsService {
         }
     }
 
-    /// At start: registers the check shortcut unless Redpen is paused. A refusal is kept, so
-    /// Settings → General can say why the shortcut does nothing.
+    /// At start (after the sign-in gate, module 11): registers the check shortcut unless Redpen
+    /// is paused. A refusal is kept, so Settings → General can say why the shortcut does
+    /// nothing.
     pub fn start(&self) -> Result<(), HotkeyError> {
         let paused = self.get().ui.paused;
         let result = self.hotkeys().start(self.registrar.as_ref(), paused);
         *self.problem() = result.as_ref().err().cloned();
         result
+    }
+
+    /// Sign out (module 11): lets go of every hotkey without changing `ui.paused`;
+    /// [`SettingsService::start`] registers them again once the gate passes.
+    pub fn stop(&self) {
+        self.hotkeys().pause(self.registrar.as_ref());
     }
 
     /// `settings_update`: applies `patch` (see [`apply_patch`]), changes the shortcut and the
@@ -719,9 +790,25 @@ pub async fn local_models(state: State<'_, AppState>) -> Result<Vec<LocalModel>,
     Ok(state.ai.local_models(&base_url).await?)
 }
 
+/// This month's publik API actions, counted; what they cost stays in `usage_daily`.
 #[tauri::command]
-pub fn usage_month(state: State<'_, AppState>) -> UsageMonth {
-    month_usage(&state.ai, state.clock.as_ref())
+pub fn usage_month(state: State<'_, AppState>) -> UsageCounts {
+    UsageCounts::from(&month_usage(&state.ai, state.clock.as_ref()))
+}
+
+/// Settings → Privacy: "Count my use for publik".
+#[tauri::command]
+pub fn usage_counting_get(state: State<'_, AppState>) -> UsageCounting {
+    usage_counting(&state.usage)
+}
+
+/// Settings → Privacy: "Count my use for publik" switched.
+#[tauri::command]
+pub fn usage_counting_set(
+    state: State<'_, AppState>,
+    on: bool,
+) -> Result<UsageCounting, CommandError> {
+    set_usage_counting(&state.usage, on)
 }
 
 #[tauri::command]

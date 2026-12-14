@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react'
 import { insideTauri, uiReady } from './ipc'
 import { windowLabel } from './window-label'
+import Gate from './windows/Gate'
 import Popup from './windows/Popup'
 import Settings from './windows/Settings'
 import Welcome from './windows/Welcome'
 
 /**
- * The app root. Every window loads the same page and shows the screen its label names (the
- * shell's `popup`, `settings` and `welcome` windows); outside the shell it shows a short
- * placeholder. It tells the shell once it has rendered, which ends a `--smoke` run.
+ * The app root. Every window of Redpen's own loads the same page and shows the screen its label
+ * names (the shell's `popup`, `settings`, `welcome` and `gate` windows); outside the shell it shows
+ * a short placeholder. It tells the shell once it has rendered, which ends a `--smoke` run.
  */
 export default function App() {
   // `undefined` until the label is known, `null` outside the shell.
@@ -34,6 +35,8 @@ export default function App() {
       return <Settings />
     case 'welcome':
       return <Welcome />
+    case 'gate':
+      return <Gate />
     default:
       return (
         <main>

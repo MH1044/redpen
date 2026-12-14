@@ -4,6 +4,7 @@
 
 pub mod about;
 pub mod dictionary;
+pub mod gate;
 pub mod plagiarism;
 pub mod publik;
 pub mod session;

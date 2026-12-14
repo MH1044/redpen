@@ -67,7 +67,9 @@ app/
     Cargo.toml, build.rs, tauri.conf.json, capabilities/, publik-app-token.txt
     src/lib.rs, main.rs       wiring: state, windows, tray, hotkeys, commands; `main` first runs
                               the Publik self-test when `PUBLIK_SELF_TEST` is set (module 03)
-    src/publik.rs             the publik API module, written from docs/PUBLIK-CONTRACT.md (ADR-0010)
+    src/publik.rs             the publik API module, written from docs/PUBLIK-CONTRACT.md and
+                              Publik's guides (ADR-0010, ADR-0011), with usage counting (module 11)
+    src/gate.rs               Sign in with publik at start-up (module 11, ADR-0011)
     src/commands/             one file per command group in §5
     src/bin/publik-proof.rs, redpen-gates.rs
     tests/03_publik.rs
@@ -92,7 +94,9 @@ docs/                         PRODUCT, ARCHITECTURE, PUBLIK-INTEGRATION, PUBLIK-
 
 **Wiring (`app/src-tauri`)** registers hotkeys, owns windows and the tray, and turns commands into
 calls on `redpen-core::flow`. It holds no logic worth testing apart from `publik.rs`, which resolves
-the Publik credential, provisions and reads the wallet (docs/PUBLIK-INTEGRATION.md §2).
+the Publik credential, provisions, reads the wallet and counts usage, and `gate.rs`, the sign-in
+gate that runs before any other window in a build with an app token (docs/PUBLIK-INTEGRATION.md
+§2, module 11).
 
 **Flows (`redpen-core::flow`)** are the coordinating layer, written against traits so tests run them
 end to end with fakes. **Rewrite**: hotkey → `foreground` and the refusal checks → modifier keys up
@@ -164,7 +168,9 @@ Redpen."
 `status.json`: `{"provider": "publik", "claim_state": "anonymous", "balance_micros": 0,
 "last_charge_micros": null, "last_request_id": null, "starter_remaining_micros": 0,
 "week_used_micros": 0, "week_budget_micros": null, "week_resets_at": null, "needs_credit": false,
-"disconnected": false, "updated_at_ms": 1790000000000}`.
+"disconnected": false, "updated_at_ms": 1790000000000}`, plus `remaining_tenths` and
+`prepaid_remaining_percent` when `GET /wallet` gives the shares the use line is made of (module
+11). Windows receive only the claim state, the flags and the use line, never the money fields.
 
 `redpen.db` (SQLite, `PRAGMA user_version = 1`, WAL):
 
@@ -232,10 +238,12 @@ Tauri commands (`app/src/ipc.ts` wraps each; errors are serialised `{kind, messa
 | `close_session` | `session_id` | `()` | none |
 | `provider_status` | none | `ProviderStatus {chat, publik?: PublikStatus}` | none |
 | `consent_info` | none | `{title, data_path, disclosure, disclosure_version}` | none |
-| `publik_connect` | none | `ConnectOutcome {status, run_pending, cost_sentence, claim_url}` | `ProvisionFailed {message}`, `NoAppToken` |
-| `publik_disconnect` | none | `()` | none (best effort) |
-| `publik_refresh` | none | `PublikStatus` | `AiError` |
-| `open_account_link` | `"claim" \| "add_credit" \| "top_up"` | `()` (opens the system browser) | `NoLink` |
+| `publik_connect` | none | `ConnectOutcome {status, run_pending, use_line, cost_sentence, claim_url}` (module 11: the pending action always runs; no amount of money) | `ProvisionFailed {message}`, `NoAppToken` |
+| `publik_disconnect` | none | `()` (Sign out of publik; with the gate, back to it, module 11) | none (best effort) |
+| `publik_refresh` | none | `PublikStatus` (no key, no amount of money: the claim state, the flags and `use_line`) | `AiError` |
+| `open_account_link` | `"claim" \| "add_credit" \| "top_up" \| "plan"` | `()` (opens the system browser; `plan`, module 11, shows the plan page in the sign-in window and returns once it has closed) | `NoLink`, `CouldNotOpen` (the browser), `CouldNotOpenWindow` (`plan`: the sign-in window, module 11) |
+| `gate_view` / `gate_sign_in` / `gate_retry` / `quit_app` (module 11) | none | `GateView {screen: "checking" \| "sign_in" \| "signing_in" \| "unreachable" \| "failed", message?}` / `()` | none |
+| `usage_counting_get` / `usage_counting_set` (module 11) | none / `on` | `{switch: "on" \| "off_by_environment" \| "off_by_setting", shown}` | `Invalid` |
 | `set_providers` | `chat?, rewrite_quality?, search?` | `Settings` | `Invalid` |
 | `own_key_save` / `own_key_clear` | `{base_url, key, chat_model}` / none | `()` | `InvalidUrl` |
 | `provider_test` | `"own_key" \| "local" \| "search_key"` (the last from module 09) | `{ok, message}` | none |
@@ -244,7 +252,7 @@ Tauri commands (`app/src/ipc.ts` wraps each; errors are serialised `{kind, messa
 | `dictionary_import` / `dictionary_export` (module 08) | `text` / none | `{added, skipped, message}` / `text` | `Newer`, `Io` |
 | `add_to_dictionary` (module 08) | `session_id, finding_id` | `Session` | `SessionGone`, `StaleFinding`, and those of `dictionary_add` |
 | `settings_get` / `settings_update` | none / `patch` | `Settings` (`settings_get` adds `own_key_saved`, `read_only`, `hotkey_problem`, `platform` and, when there is one, `privacy_note`) | `HotkeyInUse {hotkey}`, `HotkeyInvalid`, `Invalid {field}` |
-| `usage_month` | none | `{total_micros, calls, by_feature[]}` | none |
+| `usage_month` | none | `{calls, by_feature[{feature, calls}]}` (module 11: counts, never what they cost) | none |
 | `sent_log_list` / `sent_log_clear` / `cache_clear` | none | `[SentEntry]` / `()` / `()` | none |
 | `app_pause` | `paused` | `()` | none |
 | `plagiarism_check` (module 09) | `session_id` | `PlagiarismReport {sentences[], summary, provider_line, charge_micros?, stopped_after?, stop?}` | `PlagiarismError` (`TooFew`, `TooMany`), `NeedsSearchConsent`, `NeedsSearchProvider` |
@@ -254,7 +262,8 @@ Tauri commands (`app/src/ipc.ts` wraps each; errors are serialised `{kind, messa
 | `search_key_save` / `search_key_clear` (module 09) | `{key}` / none | `()` | `Invalid` |
 
 Events from core to UI: `popup://open {session_id}`, `status://publik {PublikStatus}`,
-`plagiarism_progress {session_id, done, total, provider}` (module 09).
+`plagiarism_progress {session_id, done, total, provider}` (module 09), `gate://view {GateView}`
+(module 11).
 
 CLI `redpen` (golden tests and the maintainer's scripts; never provisions Publik):
 `--version --json`; `chat --provider P [--recording R] --message S`; `check [--dialect D] [--disable C]... [--dictionary WORDS] FILE`; `fix-all [--dialect D] FILE`;
@@ -285,9 +294,13 @@ measurement, module 09).
 
 Each has a test; the module that proves it is in brackets.
 
-1. **Nothing leaves without an explicit action**: a rewrite button, Plagiarism check, a Test
-   button, Connect. A scripted session asserts every request the fake transport saw [06, 09].
-2. **Only what the data-path sentence says leaves** (docs/PUBLIK-INTEGRATION.md §10) [06].
+1. **Selected or typed text leaves only on an explicit action**: a rewrite button, Plagiarism
+   check, a Test button, Connect. At start a build with an app token sends only Sign in with
+   publik (provisioning on the first start, `GET /wallet`) and usage counting, none of which
+   carries text (ADR-0011). A scripted session asserts every request the fake transport saw
+   [06, 09, 11].
+2. **Only what the data-path sentence says leaves** (docs/PUBLIK-INTEGRATION.md §10), and at start
+   only the gate's requests and the usage events with exactly their named fields [06, 11].
 3. **Capture never reads a secure field**: password fields, secure input, blocklisted processes and
    elevated windows are refused before any synthetic copy [05, 07].
 4. **Nothing is typed into a secure field**: the same checks run again on the window in front
@@ -330,22 +343,33 @@ output for the session's text, the fake key and the process name.
 **Every network request the app can make** (mirrored in `SECURITY.md`):
 
 1. Chat calls to the chosen provider: `POST {publik|own key|local}/chat/completions`.
-2. Publik housekeeping: `POST /installs` (after consent), `POST /installs/revoke` (Disconnect),
-   `GET /wallet` at start and when Settings opens, only while publik API is the chosen AI provider
-   and a credential exists; never while own key or local is chosen. With `PUBLIK_SELF_TEST` set
-   (the maintainer's built-app check, never in normal use), one `POST /installs` and one
-   `GET /wallet` at start, then the app exits.
-3. Own key Test: `GET {base_url}/models`. Local: `GET http://localhost:11434/api/tags`.
-4. Web search (module 09), only when Plagiarism check or the search key's Test is pressed:
+2. Publik housekeeping: in a build with an app token, Sign in with publik at every start
+   (module 11): `POST /installs` when this computer has no credential (the first start), then one
+   `GET /wallet`, again after each sign-in window closes and on Retry, never retried by itself;
+   `GET /wallet` when Settings opens while publik API is the chosen AI provider, and after a plan
+   page closes; `POST /installs/revoke` (Sign out of publik). A build without an app token has no
+   gate: `POST /installs` only after consent, and `GET /wallet` at start and when Settings opens
+   only while publik API is chosen and a credential exists. With `PUBLIK_SELF_TEST` set (the
+   maintainer's built-app check, never in normal use), one `POST /installs` and one `GET /wallet`
+   at start, then the app exits.
+3. Usage counting (module 11), in a build with an app token once the gate has passed:
+   `POST https://publikhq.com/api/v1/telemetry` with `app_opened` once per launch and
+   `active_session` every 30 minutes, the install key as the bearer, a body of exactly `v`, `app`,
+   `install_id`, `event`, `app_version`, `os` and `arch`; never retried, answers ignored; off with
+   `DO_NOT_TRACK`, `PUBLIK_TELEMETRY` or Settings → Privacy, "Count my use for publik".
+4. Own key Test: `GET {base_url}/models`. Local: `GET http://localhost:11434/api/tags`.
+5. Web search (module 09), only when Plagiarism check or the search key's Test is pressed:
    `POST {publik}/search`, or `GET https://api.search.brave.com/res/v1/web/search` with the user's
    own Brave Search API key; at most 8 per check. Opening a result hands its URL to the system
    browser.
-5. Update check (module 10): one `GET` of the public releases feed on `api.github.com` at start
+6. Update check (module 10): one `GET` of the public releases feed on `api.github.com` at start
    and every 24 hours, with a `User-Agent` and an `Accept` header and nothing else; off in
    development builds and switchable off. The tray item it adds hands the release page on
    `github.com` to the system browser.
 
 Opening a claim or top-up link hands the URL to the system browser; the app itself sends nothing.
+publik's sign-in and plan pages show in Redpen's sign-in window (module 11), which loads publik's
+page itself, keeps nothing and can call none of Redpen's commands.
 
 ## 9. Decisions
 
@@ -362,7 +386,8 @@ Module 00 writes these ADRs in `docs/adr/`.
 | 0007 Name and slug | Redpen, slug `redpen` | Maintainer decides at module 03, before listing | none yet |
 | 0008 Platforms | Windows and Linux; no macOS build while GSpot (AGPL-3.0, on Publik) covers macOS | Accepted | a macOS build (would remake GSpot) |
 | 0009 Plagiarism from snippets | exact-phrase web search, at most 8 phrases, matched against result snippets on this computer; result pages never fetched | Accepted | fetching pages (a request per result, arbitrary HTML); scraping a search engine without a key (fragile, against its terms); an overall originality percentage (implies a precision the method lacks) |
-| 0010 Publik module from the contract | `publik.rs` written from docs/PUBLIK-CONTRACT.md; no sign-in gate and no usage telemetry; the rest of 0005 stands | Accepted | copying the reference (it states no licence, and its mandatory sign-in and telemetry break the privacy promises) |
+| 0010 Publik module from the contract | `publik.rs` written from docs/PUBLIK-CONTRACT.md; no sign-in gate and no usage telemetry; the rest of 0005 stands | Superseded by 0011 | copying the reference (it states no licence, and its mandatory sign-in and telemetry break the privacy promises) |
+| 0011 Sign in with publik and usage counting | the sign-in gate at start before any window, Retry only when publik cannot be reached; Publik's usage telemetry v1 with a Settings switch; the consent view kept at the first AI action; `publik.rs` still written, never copied | Accepted | keeping 0010 (Publik holds the listing); a sign-in at the first publik API action (not "every app opens with Sign in"); an offline way past the gate (Publik's rule allows none) |
 
 ## 10. Platforms
 

@@ -55,7 +55,7 @@ use redpen_core::store::settings::{ChatChoice, RewriteQuality};
 use redpen_core::store::{Db, Secrets, Settings};
 use serde_json::{Value, json};
 
-use api::{ClaimState, ProviderResolver};
+use api::ProviderResolver;
 
 // ---------------------------------------------------------------------------------------------
 // The calls the Scope describes without naming them, and the module paths the spec leaves open.
@@ -75,13 +75,12 @@ mod api {
     use serde_json::Value;
 
     pub use redpen_app::publik::{
-        APP_SLUG, APP_VERSION, ConnectOutcome, Credential, DISCLOSURE, Resolution, balance_line,
-        credential_path, map_publik_error, provision, resolve_provider, search, self_test,
-        top_up_url_from_402,
+        APP_SLUG, APP_VERSION, ConnectOutcome, Credential, DISCLOSURE, Resolution, credential_path,
+        map_publik_error, provision, resolve_provider, search, self_test, top_up_url_from_402,
+        use_line,
     };
     pub use redpen_app::startup_self_test;
     pub use redpen_core::provider::ProviderResolver;
-    pub use redpen_core::provider::tier::ClaimState;
 
     /// The user's own key as `resolve_provider` takes it: address, key and chat model.
     pub fn own_key(base_url: &str, key: &str, chat_model: &str) -> redpen_app::publik::OwnKey {
@@ -165,10 +164,15 @@ mod api {
         serde_json::to_value(s.status().current()).expect("PublikStatus serialises")
     }
 
-    /// What the app does at start: `GET /wallet` only while publik API is chosen and a
-    /// credential exists.
+    /// What the app does at start. Module 11: a build with an app token runs the sign-in gate
+    /// (`POST /installs` without a credential, then `GET /wallet`); one without a token reads
+    /// `GET /wallet` only while publik API is chosen and a credential exists.
     pub async fn start(s: &State) {
-        let _ = s.refresh_at_start().await;
+        if s.options().app_token.is_some() {
+            let _ = redpen_app::gate::gate_step(s.transport().as_ref(), s.options()).await;
+        } else {
+            let _ = s.refresh_at_start().await;
+        }
     }
 
     /// `consent_info()`, serialised as the interface receives it.
@@ -217,14 +221,14 @@ mod api {
         s.set_providers(patch).map_err(|e| e.to_string())
     }
 
-    /// The tray's disabled balance item, if it has one.
-    pub fn tray_balance_item(s: &State) -> Option<String> {
-        redpen_app::tray::balance_label(s.status().current().as_ref())
+    /// The tray's disabled use item, if it has one (module 11: a share, never the balance).
+    pub fn tray_use_item(s: &State) -> Option<String> {
+        redpen_app::tray::use_label(s.status().current().as_ref())
     }
 
-    /// The first-run card's balance line.
-    pub fn card_balance_line(o: &ConnectOutcome) -> String {
-        o.balance_line.clone()
+    /// What Continue with publik API returns as the use line.
+    pub fn outcome_use_line(o: &ConnectOutcome) -> Option<String> {
+        o.use_line.clone()
     }
 
     pub fn search_charge(o: &SearchOutcome) -> Option<u64> {
@@ -906,8 +910,8 @@ fn resolved(sb: &Sandbox) -> Result<ResolvedProvider, AiError> {
 }
 
 // C1 and Scope (docs/PUBLIK-INTEGRATION.md §3): `RedpenResolver` keys on Settings → AI provider:
-// own key when chosen with a saved key; otherwise the environment, then the credential file,
-// then NeedsConsent; local never consults publik API.
+// own key when chosen with a saved key; publik API: the environment, then the credential file,
+// then NeedsConsent; no choice yet: NeedsConsent (module 11); local never consults publik API.
 #[test]
 fn c01_the_resolver_follows_the_settings_ai_provider() {
     let sb = Sandbox::new();
@@ -922,22 +926,26 @@ fn c01_the_resolver_follows_the_settings_ai_provider() {
     );
     assert_eq!(p.key.as_ref().map(|k| k.expose_secret()), Some(OWN_KEY));
 
-    for chat in [Some(ChatChoice::Publik), None] {
-        sb.choose(chat);
-        let p = resolved(&sb).expect("the credential file");
-        assert_eq!((p.kind, p.base_url.as_str()), (ProviderKind::Publik, BASE));
-        assert_eq!(p.key.as_ref().map(|k| k.expose_secret()), Some(KEY));
-        sb.set("PUBLIK_API_KEY", ENV_KEY);
-        sb.set("PUBLIK_API_BASE_URL", ENV_BASE);
-        let p = resolved(&sb).expect("the environment");
-        assert_eq!(
-            (p.kind, p.base_url.as_str()),
-            (ProviderKind::Publik, ENV_BASE)
-        );
-        assert_eq!(p.key.as_ref().map(|k| k.expose_secret()), Some(ENV_KEY));
-        sb.unset("PUBLIK_API_KEY");
-        sb.unset("PUBLIK_API_BASE_URL");
-    }
+    sb.choose(Some(ChatChoice::Publik));
+    let p = resolved(&sb).expect("the credential file");
+    assert_eq!((p.kind, p.base_url.as_str()), (ProviderKind::Publik, BASE));
+    assert_eq!(p.key.as_ref().map(|k| k.expose_secret()), Some(KEY));
+    sb.set("PUBLIK_API_KEY", ENV_KEY);
+    sb.set("PUBLIK_API_BASE_URL", ENV_BASE);
+    let p = resolved(&sb).expect("the environment");
+    assert_eq!(
+        (p.kind, p.base_url.as_str()),
+        (ProviderKind::Publik, ENV_BASE)
+    );
+    assert_eq!(p.key.as_ref().map(|k| k.expose_secret()), Some(ENV_KEY));
+
+    // Module 11 (Scope 8): with no choice made yet, the consent view shows whatever credential
+    // exists, since the sign-in gate leaves one on every computer.
+    sb.choose(None);
+    assert_eq!(resolved(&sb).unwrap_err(), AiError::NeedsConsent);
+    sb.unset("PUBLIK_API_KEY");
+    sb.unset("PUBLIK_API_BASE_URL");
+    assert_eq!(resolved(&sb).unwrap_err(), AiError::NeedsConsent);
 
     sb.choose(Some(ChatChoice::Local));
     sb.set("PUBLIK_API_KEY", ENV_KEY);
@@ -1400,6 +1408,7 @@ fn c06_c07_a_402_sets_needs_credit_and_the_next_success_clears_it() {
         let AiError::NeedsCredit {
             message,
             top_up_url: link,
+            ..
         } = &err
         else {
             panic!("{name}: expected NeedsCredit, got {err:?}");
@@ -1447,10 +1456,7 @@ fn c06_a_402_body_maps_to_needs_credit_with_its_top_up_url() {
         let err = api::map_publik_error(402, &body_bytes(name));
         assert_eq!(
             err,
-            AiError::NeedsCredit {
-                message: error_message(name),
-                top_up_url: Some(fake_top_up_url(name)),
-            }
+            AiError::needs_credit(error_message(name), Some(fake_top_up_url(name)))
         );
         assert_eq!(
             api::top_up_url_from_402(&body_bytes(name)),
@@ -1657,7 +1663,7 @@ fn c16_the_key_never_appears_in_logs_results_or_the_status() {
     seen.push(api::provider_status(&state).to_string());
     seen.push(run(api::refresh(&state)).expect("refreshed").to_string());
     seen.push(api::consent_info().to_string());
-    seen.push(format!("{:?}", api::tray_balance_item(&state)));
+    seen.push(format!("{:?}", api::tray_use_item(&state)));
     let cred = api::credential(sb.credential().expect("the credential"));
     seen.push(format!("{cred:?}"));
     let found = run(api::search(&*t, &cred, QUERY, 5)).expect("searched");
@@ -1821,11 +1827,17 @@ fn t01_r11_charges_add_up_in_usage_daily() {
     assert_eq!(usage.calls, 2);
 }
 
-// Bullet 2 (R12): at start, no credential means no request; a credential with publik API chosen
-// means exactly one, `GET /wallet` with the key; a credential with the own key, local or nothing
-// chosen means none.
+// Bullet 2 (R12), in a build without an app token: at start, no credential means no request; a
+// credential with publik API chosen means exactly one, `GET /wallet` with the key; a credential
+// with the own key, local or nothing chosen means none. A build with an app token runs the sign-in
+// gate at start instead (module 11): `POST /installs` without a credential, then `GET /wallet`,
+// whatever is chosen; `t02_r12_publik_connect_is_the_only_path_to_post_installs` and module 11's
+// tests cover it, so this one is skipped when a real token is embedded.
 #[test]
 fn t02_r12_start_reads_the_wallet_only_with_a_credential_and_publik_chosen() {
+    if real_token_embedded() {
+        return;
+    }
     let cases = [
         (false, None, false),
         (false, Some(ChatChoice::Publik), false),
@@ -1853,24 +1865,46 @@ fn t02_r12_start_reads_the_wallet_only_with_a_credential_and_publik_chosen() {
     }
 }
 
-// Bullet 2 (R12): before Connect, nothing sends `POST /installs`, not start-up, Settings opening,
-// the status, the consent text or a provider lookup; `publik_connect` sends it, once.
+// Bullet 2 (R12), as module 11 changed it: in a build with an app token, the sign-in gate at
+// start is what sends `POST /installs` (then `GET /wallet`); Settings opening, the status, the
+// consent text and a provider lookup send nothing; `publik_connect` after the gate sends nothing
+// more. Without a token, `publik_connect` is the only path, once.
 #[test]
 fn t02_r12_publik_connect_is_the_only_path_to_post_installs() {
     let sb = Sandbox::new().with_token();
     sb.choose(Some(ChatChoice::Publik));
-    let t = Arc::new(Script::default().on_fn(INSTALLS, echoing("installs-201")));
+    let t = Arc::new(
+        Script::default()
+            .on_fn(INSTALLS, echoing("installs-201"))
+            .on(WALLET, fake("wallet-200"))
+            .on(WALLET, fake("wallet-200")),
+    );
     let state = api::state(t.clone(), &sb.config(), &sb.data());
     run(api::start(&state));
-    // Without a credential Settings opening has nothing to read; whatever it answers, it sends
-    // nothing.
+    assert_eq!(t.routes(), [INSTALLS, WALLET], "the gate");
     let _ = run(api::refresh(&state));
     assert!(!api::provider_status(&state).is_null());
     assert!(!api::consent_info().is_null());
+    run(api::connect(&state)).expect("connected");
+    assert_eq!(
+        t.routes(),
+        [INSTALLS, WALLET, WALLET],
+        "Settings opening reads the wallet; Continue sends nothing"
+    );
+    // One sandbox at a time: the next one waits for this one's lock.
+    drop(sb);
+
+    if real_token_embedded() {
+        return;
+    }
+    let sb = Sandbox::new();
+    sb.choose(Some(ChatChoice::Publik));
+    let t = Arc::new(Script::default());
+    let state = api::state(t.clone(), &sb.config(), &sb.data());
+    run(api::start(&state));
+    let _ = run(api::refresh(&state));
     assert_eq!(resolved(&sb).unwrap_err(), AiError::NeedsConsent);
     assert!(t.requests().is_empty(), "{:?}", t.routes());
-    run(api::connect(&state)).expect("connected");
-    assert_eq!(t.routes(), [INSTALLS]);
 }
 
 /// Connects with the fake 201 `name` and returns the outcome.
@@ -1883,31 +1917,31 @@ fn connected(name: &'static str) -> api::ConnectOutcome {
     outcome
 }
 
-// Bullet 3 (R13): a 201 with `balance_micros: 0` holds the pending action and fills the
-// first-run card: the $0.00 balance line, the body's cost sentence verbatim and its claim link.
+// Bullet 3 (R13), as module 11 changed it: the first-run card is gone. A 201 with
+// `balance_micros: 0` no longer holds the pending action (a 402 explains itself with the plan
+// offer); the outcome carries the body's cost sentence verbatim, its claim link, and no amount of
+// money.
 #[test]
-fn t03_r13_a_zero_balance_shows_the_first_run_card_and_holds_the_action() {
+fn t03_r13_a_zero_balance_no_longer_holds_the_action() {
     assert_eq!(fake_body("installs-201")["cost_sentence"], COST_SENTENCE);
     let outcome = connected("installs-201");
-    assert!(!outcome.run_pending);
-    assert_eq!(
-        api::card_balance_line(&outcome),
-        api::balance_line(0, ClaimState::Anonymous)
-    );
-    assert_eq!(api::card_balance_line(&outcome), ZERO_ANONYMOUS);
+    assert!(outcome.run_pending);
+    assert_eq!(api::outcome_use_line(&outcome), None);
     assert_eq!(outcome.cost_sentence, COST_SENTENCE);
     assert_eq!(outcome.claim_url, CLAIM_URL);
-    let status = serde_json::to_value(&outcome.status).expect("PublikStatus serialises");
-    assert_eq!(status["balance_micros"], 0);
+    let status = serde_json::to_value(&outcome.status).expect("the status serialises");
+    assert!(status.get("balance_micros").is_none(), "{status}");
     assert_eq!(status["claim_state"], "anonymous");
+    let shown = serde_json::to_string(&outcome).expect("ConnectOutcome serialises");
+    assert!(!shown.contains(ZERO_ANONYMOUS), "{shown}");
 }
 
-// Bullet 3 (R13): with `balance_micros: 50000` the pending action runs at once.
+// Bullet 3 (R13): with `balance_micros: 50000` the pending action runs at once, as before.
 #[test]
 fn t03_r13_a_funded_install_runs_the_pending_action() {
     let outcome = connected("installs-201-funded");
     assert!(outcome.run_pending);
-    assert_eq!(api::card_balance_line(&outcome), "$0.05 of publik balance");
+    assert_eq!(api::outcome_use_line(&outcome), None);
 }
 
 /// Disconnects with the revoke answered by `reply`, and checks what remains.
@@ -1978,14 +2012,15 @@ fn t05_open_account_link_takes_a_kind_and_has_no_top_up_link_without_a_402() {
     assert!(t.requests().is_empty(), "opening a link sends nothing");
 }
 
-// Bullet 6: the tray has no balance item before a credential exists, and shows `balance_line`
-// after a response with `x-publik-balance`.
+// Bullet 6, as module 11 changed it: the tray never shows the balance. It has no use item before
+// a credential exists, none after a response with `x-publik-balance`, and the use line once
+// `GET /wallet` gives a share.
 #[test]
-fn t06_the_tray_shows_the_balance_line_once_a_credential_exists() {
+fn t06_the_tray_shows_the_use_line_never_the_balance() {
     let sb = Sandbox::new().with_token();
     let t = Arc::new(Script::default().on_fn(INSTALLS, echoing("installs-201")));
     let state = api::state(t.clone(), &sb.config(), &sb.data());
-    assert_eq!(api::tray_balance_item(&state), None);
+    assert_eq!(api::tray_use_item(&state), None);
     run(api::connect(&state)).expect("connected");
     api::state_sink(&state).on_response(
         ProviderKind::Publik,
@@ -1993,9 +2028,15 @@ fn t06_the_tray_shows_the_balance_line_once_a_credential_exists() {
         200,
         &fake_headers("chat-200-status"),
     );
+    assert_eq!(api::tray_use_item(&state), None);
+    state.status().on_wallet(&HttpResponse {
+        status: 200,
+        headers: Vec::new(),
+        body: br#"{"claim_state": "claimed", "remaining_percent": 82.3}"#.to_vec(),
+    });
     assert_eq!(
-        api::tray_balance_item(&state).as_deref(),
-        Some("$3.12 of publik balance")
+        api::tray_use_item(&state).as_deref(),
+        Some("82% of your plan left")
     );
 }
 
@@ -2022,25 +2063,31 @@ fn e_the_slug_and_version_are_redpens() {
     assert_eq!(api::APP_VERSION, VERSION);
 }
 
-// Design notes: above 0 the amount, four decimals under one cent; at 0 the claim invitation while
-// anonymous and the plain line once claimed; a negative balance reads as 0.
+// Module 11 replaced the balance line with the use line (docs/modules/11, Scope 10): a share of
+// the plan and of the prepaid money, whole numbers rounded down, never an amount of money.
 #[test]
-fn e_balance_line_follows_the_design_notes() {
+fn e_the_use_line_replaces_the_balance_line() {
     let cases = [
-        (3_120_000, ClaimState::Claimed, "$3.12 of publik balance"),
-        (3_120_000, ClaimState::Anonymous, "$3.12 of publik balance"),
-        (1_000_000, ClaimState::Claimed, "$1.00 of publik balance"),
-        (50_000, ClaimState::Anonymous, "$0.05 of publik balance"),
-        (10_000, ClaimState::Claimed, "$0.01 of publik balance"),
-        (2_100, ClaimState::Claimed, "$0.0021 of publik balance"),
-        (100, ClaimState::Anonymous, "$0.0001 of publik balance"),
-        (0, ClaimState::Anonymous, ZERO_ANONYMOUS),
-        (0, ClaimState::Claimed, ZERO_CLAIMED),
-        (-5, ClaimState::Anonymous, ZERO_ANONYMOUS),
-        (-5, ClaimState::Claimed, ZERO_CLAIMED),
+        (Some(823), None, Some("82% of your plan left")),
+        (None, Some(40), Some("40% prepaid left")),
+        (
+            Some(823),
+            Some(40),
+            Some("82% of your plan left · 40% prepaid left"),
+        ),
+        (Some(1000), None, Some("100% of your plan left")),
+        (Some(5), None, Some("0% of your plan left")),
+        (None, None, None),
     ];
-    for (micros, claim_state, line) in cases {
-        assert_eq!(api::balance_line(micros, claim_state), line, "{micros}");
+    for (tenths, prepaid, line) in cases {
+        assert_eq!(
+            api::use_line(tenths, prepaid).as_deref(),
+            line,
+            "{tenths:?}"
+        );
+    }
+    for line in [ZERO_ANONYMOUS, ZERO_CLAIMED] {
+        assert!(line.contains('$'), "the old lines named money: {line}");
     }
 }
 
@@ -2085,7 +2132,8 @@ fn e_provider_status_carries_the_publik_status_without_the_key() {
     run(api::connect(&state)).expect("connected");
     let after = api::provider_status(&state);
     assert_eq!(after["chat"], "publik");
-    assert_eq!(after["publik"]["balance_micros"], 0);
+    // Module 11: no amount of money reaches the interface.
+    assert!(after["publik"].get("balance_micros").is_none(), "{after}");
     assert_eq!(after["publik"]["claim_state"], "anonymous");
     assert!(!after.to_string().contains(KEY));
 }

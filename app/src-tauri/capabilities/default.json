@@ -1,10 +1,11 @@
 {
   "identifier": "default",
-  "description": "Redpen's windows (the popup, Settings and the welcome window) get the core permissions only. No filesystem, shell, dialog, HTTP or global-shortcut permission exists: every such action goes through a command the core controls.",
+  "description": "Redpen's windows (the popup, Settings, the welcome window and the sign-in gate) get the core permissions only. No filesystem, shell, dialog, HTTP or global-shortcut permission exists: every such action goes through a command the core controls. publik's sign-in window is in no capability, so its page can call none of Redpen's commands.",
   "windows": [
     "popup",
     "settings",
-    "welcome"
+    "welcome",
+    "gate"
   ],
   "permissions": [
     "core:default"

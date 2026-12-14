@@ -34,7 +34,7 @@ use tauri::{AppHandle, Emitter, State};
 use super::CommandError;
 use super::session::session_error;
 use crate::AppState;
-use crate::publik::{ConnectOutcome, DISCLOSURE, PublikService, SharedSettings, balance_line};
+use crate::publik::{ConnectOutcome, DISCLOSURE, PublikService, SharedSettings};
 use crate::windows::{self, SettingsTarget};
 
 /// The event that tells the popup how far a check is: `{session_id, done, total, provider}`.
@@ -175,33 +175,65 @@ pub fn needs_search_provider() -> CommandError {
     CommandError(json!({"kind": "NeedsSearchProvider", "message": NEEDS_SEARCH_PROVIDER}))
 }
 
-/// A report as the popup receives it: the report, with the balance after the check at the end
-/// of its footer on publik API, the claim state (which names a 402's one link), and whether
-/// Try again has failed sentences to search.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// A report as the popup receives it: the report, whose footer on publik API reads "Searched
+/// with publik API · N searches" and then the use line when there is one, never an amount of
+/// money (module 11, Scope 10; the charge is left out, `charge_micros` null); the claim state;
+/// whether Try again has failed sentences to search; and, when a 402 stopped the check, its
+/// plan offer (`credit`, the 402's fields as the error carried them).
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PlagiarismView {
     #[serde(flatten)]
     pub report: PlagiarismReport,
-    pub balance_line: Option<String>,
+    pub use_line: Option<String>,
     pub claim_state: Option<ClaimState>,
     pub can_retry_failed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub credit: Option<serde_json::Value>,
+}
+
+/// `1 search`, `8 searches`.
+fn searches(n: u32) -> String {
+    if n == 1 {
+        "1 search".to_string()
+    } else {
+        format!("{n} searches")
+    }
 }
 
 impl PlagiarismView {
-    /// The view of `report`; `publik` is the balance in micro-dollars and the claim state after
-    /// the check, when publik API searched.
-    pub fn new(mut report: PlagiarismReport, publik: Option<(i64, ClaimState)>) -> Self {
-        let publik = publik.filter(|_| report.provider == SearchKind::Publik);
-        let balance = publik.map(|(micros, claim)| balance_line(micros, claim));
-        if let Some(line) = &balance {
-            report.provider_line = format!("{} · {line}", report.provider_line);
+    /// The view of `report`, with `use_line` after the check when publik API searched (it is
+    /// dropped for the user's own key).
+    pub fn new(mut report: PlagiarismReport, use_line: Option<String>) -> Self {
+        let on_publik = report.provider == SearchKind::Publik;
+        let use_line = use_line.filter(|_| on_publik);
+        if on_publik {
+            let mut footer = format!("Searched with publik API · {}", searches(report.searches));
+            if let Some(line) = &use_line {
+                footer = format!("{footer} · {line}");
+            }
+            report.provider_line = footer;
+            report.charge_micros = None;
         }
         Self {
             can_retry_failed: has_failed(&report),
-            claim_state: publik.map(|(_, claim)| claim),
-            balance_line: balance,
+            claim_state: None,
+            use_line,
+            credit: None,
             report,
         }
+    }
+
+    /// The same view with the claim state after the check, when publik API searched.
+    pub fn with_claim_state(mut self, claim_state: Option<ClaimState>) -> Self {
+        self.claim_state = claim_state.filter(|_| self.report.provider == SearchKind::Publik);
+        self
+    }
+
+    /// The same view with the offer of the 402 that stopped the check, if one did.
+    pub fn with_credit(mut self, credit: Option<serde_json::Value>) -> Self {
+        self.credit = credit
+            .filter(|_| self.report.provider == SearchKind::Publik && self.report.stop.is_some());
+        self
     }
 }
 
@@ -225,12 +257,15 @@ pub fn is_web_link(url: &str) -> bool {
 }
 
 fn view(state: &AppState, report: PlagiarismReport) -> PlagiarismView {
-    let publik = state
-        .publik
-        .status()
-        .current()
-        .map(|s| (s.balance_micros, s.claim_state));
-    PlagiarismView::new(report, publik)
+    let store = state.publik.status();
+    let current = store.current();
+    let credit = current
+        .as_ref()
+        .filter(|s| s.needs_credit)
+        .and_then(|_| store.credit_json());
+    PlagiarismView::new(report, current.as_ref().and_then(|s| s.use_line()))
+        .with_claim_state(current.map(|s| s.claim_state))
+        .with_credit(credit)
 }
 
 fn error(state: &AppState, e: &SessionError) -> CommandError {
@@ -515,7 +550,7 @@ mod tests {
         assert_eq!(info.disclosure, None);
         assert_eq!(
             info.cost_line.as_deref(),
-            Some("publik API charges one cent a search, at most $0.08 a check.")
+            Some("Each search uses some of your publik plan, at most 8 a check.")
         );
         choose(&f, None, Some(SearchChoice::Publik));
         assert_eq!(f.search.route(), SearchRoute::Publik);
@@ -619,33 +654,47 @@ mod tests {
     }
 
     #[test]
-    fn the_view_ends_the_publik_footer_with_the_balance() {
+    fn the_publik_footer_has_the_searches_and_the_use_line_and_no_money() {
+        let mut checked = report(SearchKind::Publik);
+        checked.charge_micros = Some(80_000);
         let v = PlagiarismView::new(
-            report(SearchKind::Publik),
-            Some((3_040_000, ClaimState::Claimed)),
-        );
+            checked,
+            Some("82% of your plan left · 40% prepaid left".into()),
+        )
+        .with_claim_state(Some(ClaimState::Claimed));
         assert_eq!(
             v.report.provider_line,
-            "Searched with publik API · 0 searches · $0.00 · $3.04 of publik balance"
+            "Searched with publik API · 0 searches · 82% of your plan left · 40% prepaid left"
         );
-        assert_eq!(v.balance_line.as_deref(), Some("$3.04 of publik balance"));
+        assert_eq!(
+            v.use_line.as_deref(),
+            Some("82% of your plan left · 40% prepaid left")
+        );
         assert_eq!(v.claim_state, Some(ClaimState::Claimed));
         assert!(!v.can_retry_failed);
         let json = serde_json::to_value(&v).unwrap();
         assert_eq!(json["provider"], "publik");
         assert!(json["sentences"].is_array());
         assert!(json.get("report").is_none());
-
-        // The own key has no balance, whatever the publik status says.
-        let own = PlagiarismView::new(
-            report(SearchKind::OwnKey),
-            Some((3_040_000, ClaimState::Claimed)),
+        assert_eq!(json["charge_micros"], serde_json::Value::Null);
+        assert!(!json.to_string().contains('$'), "{json}");
+        // Without a share, the footer ends with the searches.
+        let plain = PlagiarismView::new(report(SearchKind::Publik), None);
+        assert_eq!(
+            plain.report.provider_line,
+            "Searched with publik API · 0 searches"
         );
+
+        // The own key has no use line, whatever the publik status says.
+        let own = PlagiarismView::new(report(SearchKind::OwnKey), Some("40% prepaid left".into()))
+            .with_claim_state(Some(ClaimState::Claimed))
+            .with_credit(Some(json!({"kind": "NeedsCredit"})));
         assert_eq!(
             own.report.provider_line,
             "Searched with your Brave Search API key · 0 searches"
         );
-        assert_eq!((own.balance_line, own.claim_state), (None, None));
+        assert_eq!((own.use_line, own.claim_state), (None, None));
+        assert_eq!(own.credit, None);
     }
 
     #[test]

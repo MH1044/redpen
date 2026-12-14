@@ -1,6 +1,6 @@
 // The Settings window's state (docs/PRODUCT.md §5): where it opens, the shortcut recorder, and the
-// AI provider choice of Settings → Providers with its consent view and first-run card. Pure, so
-// it is tested without Tauri.
+// AI provider choice of Settings → Providers with its consent view. Pure, so it is tested without
+// Tauri.
 
 import type {
   Category,
@@ -178,16 +178,15 @@ export function accountButton(claimState: 'anonymous' | 'claimed'): {
 
 /**
  * What Providers shows under the choice: nothing (none chosen), the consent view (publik API
- * chosen here with no credential), the first-run card (just set up at $0.00), or the chosen
- * provider's section.
+ * chosen here with no credential), or the chosen provider's section. Module 11 removed the
+ * first-run card: Continue with publik API goes straight to publik API's section.
  */
-export type ProvidersPane = 'none' | 'consent' | 'first-run' | 'publik' | 'own_key' | 'local'
+export type ProvidersPane = 'none' | 'consent' | 'publik' | 'own_key' | 'local'
 
 export interface ProvidersState {
   /** The provider selected in the window (saved, or about to be after consent). */
   chosen: ChatChoice | null
   pane: ProvidersPane
-  card?: ConnectOutcome
   error?: CommandError
   connecting?: boolean
 }
@@ -206,7 +205,7 @@ export type ProvidersEvent =
   | { type: 'connect' }
   | { type: 'connected'; outcome: ConnectOutcome }
   | { type: 'connect-failed'; error: CommandError }
-  /** Disconnect: the key is forgotten, so publik API needs consent again. */
+  /** Sign out of publik: the key is forgotten, so publik API needs consent again. */
   | { type: 'disconnected' }
 
 export type ProvidersEffect =
@@ -269,11 +268,9 @@ export function providersReduce(
         effects: [{ call: 'publik_connect' }],
       }
     case 'connected':
-      // At $0.00 the card; with a balance publik API is ready at once. No Try again here: the
-      // next rewrite uses the new set-up.
-      return event.outcome.run_pending
-        ? { state: { chosen: 'publik', pane: 'publik' }, effects: [] }
-        : { state: { chosen: 'publik', pane: 'first-run', card: event.outcome }, effects: [] }
+      // publik API is ready at once, with no card in between (module 11). No Try again here: the
+      // next rewrite uses it.
+      return { state: { chosen: 'publik', pane: 'publik' }, effects: [] }
     case 'connect-failed':
       return { state: { chosen: 'publik', pane: 'consent', error: event.error }, effects: [] }
     case 'disconnected':
@@ -286,7 +283,10 @@ export function providersReduce(
 
 // Settings → Providers → Web search (module 09).
 
-/** What Web search says about the search a plagiarism check uses now. */
+/**
+ * What Web search says about the search a plagiarism check uses now. It names no amount of money
+ * (docs/modules/11-publik-sign-in-and-usage.md, Scope 10).
+ */
 export function webSearchLine(
   searchKeySaved: boolean,
   search: SearchChoice | null,
@@ -294,7 +294,7 @@ export function webSearchLine(
 ): string {
   if (searchKeySaved) return 'Plagiarism checks search with your Brave Search API key.'
   if (search === 'publik' && publikReady) {
-    return 'Plagiarism checks search with publik API: one cent a search, at most $0.08 a check.'
+    return 'Plagiarism checks search with publik API: at most 8 searches a check.'
   }
   return 'Not set up yet: the first press of Plagiarism check asks how to search.'
 }

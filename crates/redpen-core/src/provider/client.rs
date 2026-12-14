@@ -1324,10 +1324,10 @@ mod tests {
                 402,
                 json!({"error": {"message": "Link this computer for $0.05 of free use.",
                                  "top_up_url": "https://publikhq.com/claim/x"}}),
-                AiError::NeedsCredit {
-                    message: "Link this computer for $0.05 of free use.".into(),
-                    top_up_url: Some("https://publikhq.com/claim/x".into()),
-                },
+                AiError::needs_credit(
+                    "Link this computer for $0.05 of free use.",
+                    Some("https://publikhq.com/claim/x".into()),
+                ),
             ),
             (
                 401,

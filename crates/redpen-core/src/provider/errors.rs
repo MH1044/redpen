@@ -64,13 +64,20 @@ pub enum AiError {
     /// interface shows the consent view rather than a message.
     #[error("{}", super::publik_errors::NEEDS_CONSENT)]
     NeedsConsent,
-    /// 402: the balance does not cover the call. `message` is publik's `error.message`; the
-    /// interface adds the one link (`top_up_url`, opened through `open_account_link("top_up")`)
-    /// and "or use your own key or a local model in Settings".
+    /// 402: no plan, or no use left. `message` is publik's `error.message`. With a plan address
+    /// (`plan_embed_url`, else `embed_url`) the interface offers **Get a plan**, shown inside
+    /// Redpen through `open_account_link("plan")`, and **Use my own key**, with `why` and
+    /// `features` above them when both are there; with neither address, the one link
+    /// `top_up_url`, opened in the browser through `open_account_link("top_up")`
+    /// (docs/modules/11-publik-sign-in-and-usage.md, Scope 9).
     #[error("{message}")]
     NeedsCredit {
         message: String,
         top_up_url: Option<String>,
+        plan_embed_url: Option<String>,
+        embed_url: Option<String>,
+        why: Option<String>,
+        features: Vec<String>,
     },
     /// 401 (`invalid_api_key`, `key_revoked`) or 403 `install_revoked`: offer Reconnect.
     #[error("{}", super::publik_errors::DISCONNECTED)]
@@ -113,6 +120,18 @@ impl AiError {
         }
     }
 
+    /// A 402 with its message and one link, and no plan offer.
+    pub fn needs_credit(message: impl Into<String>, top_up_url: Option<String>) -> Self {
+        AiError::NeedsCredit {
+            message: message.into(),
+            top_up_url,
+            plan_embed_url: None,
+            embed_url: None,
+            why: None,
+            features: Vec::new(),
+        }
+    }
+
     /// The variant's name, as the interface and the command line report it.
     pub fn kind(&self) -> &'static str {
         match self {
@@ -147,7 +166,8 @@ impl AiError {
 }
 
 /// Serialised as `{"kind", "message"}`, then the variant's fields (`code`, `model`, `who` and
-/// `seconds`, `hash` and `path`, `top_up_url`). A field that is the message itself
+/// `seconds`, `hash` and `path`, `top_up_url`; a 402's `plan_embed_url`, `embed_url`, `why`
+/// and `features` only when present). A field that is the message itself
 /// (`RateLimited`, `PublikRateLimited`, `NeedsCredit`'s and `ProvisionFailed`'s `message`, and
 /// `PublikHttp`'s) travels as `message`.
 impl Serialize for AiError {
@@ -162,8 +182,27 @@ impl Serialize for AiError {
             | AiError::PublikHttp { code, .. } => {
                 map.serialize_entry("code", code)?;
             }
-            AiError::NeedsCredit { top_up_url, .. } => {
+            AiError::NeedsCredit {
+                top_up_url,
+                plan_embed_url,
+                embed_url,
+                why,
+                features,
+                ..
+            } => {
                 map.serialize_entry("top_up_url", top_up_url)?;
+                if let Some(url) = plan_embed_url {
+                    map.serialize_entry("plan_embed_url", url)?;
+                }
+                if let Some(url) = embed_url {
+                    map.serialize_entry("embed_url", url)?;
+                }
+                if let Some(why) = why {
+                    map.serialize_entry("why", why)?;
+                }
+                if !features.is_empty() {
+                    map.serialize_entry("features", features)?;
+                }
             }
             AiError::PublikTimeout { seconds } => map.serialize_entry("seconds", seconds)?,
             AiError::ModelUnknown { model } => map.serialize_entry("model", model)?,
@@ -336,11 +375,11 @@ mod tests {
                 "publik API is unreachable right now. Use your own key for now.",
             ),
             (
-                AiError::NeedsCredit {
-                    message: "Your balance is $0.00.".into(),
-                    top_up_url: Some("https://publikhq.com/claim/x".into()),
-                },
-                "Your balance is $0.00.",
+                AiError::needs_credit(
+                    "Your plan is used up.",
+                    Some("https://publikhq.com/claim/x".into()),
+                ),
+                "Your plan is used up.",
             ),
             (
                 AiError::PublikRateLimited {
@@ -358,12 +397,23 @@ mod tests {
     #[test]
     fn publik_errors_serialise_with_their_fields() {
         assert_eq!(
+            AiError::needs_credit("m", Some("https://publikhq.com/t".into())).to_json(),
+            json!({"kind": "NeedsCredit", "message": "m", "top_up_url": "https://publikhq.com/t"})
+        );
+        // A 402's plan offer adds its keys only when they are there.
+        assert_eq!(
             AiError::NeedsCredit {
                 message: "m".into(),
-                top_up_url: Some("https://publikhq.com/t".into())
+                top_up_url: None,
+                plan_embed_url: Some("https://publikhq.com/embed/plan/a".into()),
+                embed_url: None,
+                why: Some("w".into()),
+                features: vec!["f".into()],
             }
             .to_json(),
-            json!({"kind": "NeedsCredit", "message": "m", "top_up_url": "https://publikhq.com/t"})
+            json!({"kind": "NeedsCredit", "message": "m", "top_up_url": null,
+                   "plan_embed_url": "https://publikhq.com/embed/plan/a", "why": "w",
+                   "features": ["f"]})
         );
         assert_eq!(
             AiError::PublikHttp {

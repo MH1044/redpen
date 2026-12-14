@@ -125,7 +125,7 @@ const DATA_PATH =
 // docs/modules/03-publik.md: publik's disclosure.
 const DISCLOSURE =
   "Requests go through publik's servers to a shared AI model account. publik does not train on them and keeps no request bodies beyond a 24-hour fingerprint that stops a request being charged twice. The AI provider's own abuse monitoring applies."
-const COST_LINE = 'publik API charges one cent a search, at most $0.08 a check.'
+const COST_LINE = 'Each search uses some of your publik plan, at most 8 a check.'
 // Scope 9.
 const NEEDS_PROVIDER =
   'Plagiarism checks need publik API or a Brave Search API key (Settings → Providers).'
@@ -276,14 +276,14 @@ describe('the popup reducer', () => {
     expect(calls(own.effects)).not.toContain('plagiarism_check')
   })
 
-  it('t16: at $0.00 after Continue the check is not sent and the first-run card shows', () => {
+  // As module 11 changed it (docs/modules/11-publik-sign-in-and-usage.md, Scope 8): the first-run
+  // card is gone, so the check runs at once after Continue; a 402 explains itself with its plan
+  // offer, and no amount of money is shown.
+  it('t16: at $0.00 after Continue the check runs at once, with no first-run card', () => {
     const chosen = reducePopup(consentView(NO_CREDENTIAL), ev.choose('publik'))
     const step = reducePopup(chosen.state, ev.connected(EMPTY_BALANCE))
-    expect(step.state.view).toBe('first-run')
-    expect(calls(step.effects)).not.toContain('plagiarism_check')
-    expect(JSON.stringify(step.state)).toContain('$0.00')
-    // Try again on the card sends the pending check, and only then.
-    const again = reducePopup(step.state, { type: 'try-again' })
-    expect(again.effects).toEqual([{ call: 'plagiarism_check', args: { session_id: ID } }])
+    expect(step.state.view).toBe('plagiarism')
+    expect(step.effects).toEqual([{ call: 'plagiarism_check', args: { session_id: ID } }])
+    expect(JSON.stringify(step.state)).not.toContain('$')
   })
 })

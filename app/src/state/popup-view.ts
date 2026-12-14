@@ -1,7 +1,6 @@
 // What the popup's views show, as pure functions of what the core returned, so the wording is
 // tested without rendering.
 
-import { formatUsd } from '../format'
 import type { Action, Finding, ProviderStatus, RewriteOutcome, Suggestion, Warning } from '../ipc'
 
 /** The loading view's line: "Rewriting… (publik-balanced)", or "Rewriting…" with no provider. */
@@ -35,18 +34,17 @@ export function fromPublik(outcome: RewriteOutcome, chat: ProviderStatus['chat']
 }
 
 /**
- * The footer after an AI action (the Scope): `<tier> · <cost> · <balance line>` on publik API,
- * where an answer from the cache cost $0.00; the provider line alone otherwise.
+ * The footer after an AI action: `<tier> · <use line>` on publik API ("publik-balanced · 82% of
+ * your plan left"), the tier alone when publik gave no share; the provider line alone otherwise.
+ * No amount of money from publik is shown (docs/modules/11-publik-sign-in-and-usage.md, Scope 10).
  */
 export function footerLine(
   outcome: RewriteOutcome,
   publik: boolean,
-  balanceLine: string | null,
+  useLine: string | null,
 ): string {
-  if (!publik) return outcome.provider_line
-  const parts = [outcome.provider_line, formatUsd(outcome.charge_micros ?? 0)]
-  if (balanceLine) parts.push(balanceLine)
-  return parts.join(' · ')
+  if (!publik || !useLine) return outcome.provider_line
+  return `${outcome.provider_line} · ${useLine}`
 }
 
 /** A warning's message, whether the core sent the object or the message alone. */

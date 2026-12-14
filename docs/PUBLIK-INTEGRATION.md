@@ -9,8 +9,9 @@ so and names the contract section. Read both before touching modules 02, 03, 04 
 - **Products on the app token**: `ai.chat` (the six rewrite actions) and `search` (the plagiarism
   check, module 09), and no other.
 - **Works with no provider at all**: every grammar, spelling and style check (Harper, on this
-  computer), applying its fixes, Accept/Copy/Undo and the personal dictionary. A fresh install is
-  useful before any setup.
+  computer), applying its fixes, Accept/Copy/Undo and the personal dictionary, once Redpen has
+  started: a release opens with **Sign in with publik** (ADR-0011, §2), and after that no AI
+  provider is needed for any of these.
 - **Needs a provider**: the six rewrite actions (Fix grammar, Clearer, Shorter, More formal,
   Friendlier, Custom), and the plagiarism check, which needs a web search provider (publik API or the
   user's own Brave Search API key; a local model cannot search).
@@ -46,11 +47,30 @@ so and names the contract section. Read both before touching modules 02, 03, 04 
   comment line and no `pat_` token; the build then shows "This build has no publik API app token.
   Use your own key for now."
 - **The module**: `app/src-tauri/src/publik.rs`, written for Redpen at module 03 from
-  `docs/PUBLIK-CONTRACT.md` and not copied from Publik's reference module, which states no licence
-  and has gained a start-up sign-in gate and usage telemetry that Redpen's privacy promises rule
-  out (ADR-0010). It keeps the contract's public names, `APP_SLUG = "redpen"` and
-  `APP_VERSION = env!("CARGO_PKG_VERSION")`, and follows the rules below. Its `self_test` is called
-  first thing in `main` (module 03).
+  `docs/PUBLIK-CONTRACT.md` and, at module 11, from Publik's published api and telemetry guides; it
+  is never copied from Publik's reference module, which states no licence (ADR-0010, superseded by
+  ADR-0011 for the gate and usage counting). It keeps the contract's public names,
+  `APP_SLUG = "redpen"` and `APP_VERSION = env!("CARGO_PKG_VERSION")`, holds in code the strings
+  Publik's listing scan looks for (`"/api/v1/installs"`, `"/api/v1/telemetry"`, `"app_opened"`,
+  `"active_session"`), and follows the rules below. Its `self_test` is called first thing in
+  `main` (module 03).
+- **Sign in with publik** (module 11, ADR-0011): in a build with an app token, outside `--smoke`,
+  Redpen opens with the gate window (`app/src-tauri/src/gate.rs`) before any window of its own and
+  before the check shortcut registers. The gate loads the credential or provisions one
+  (`POST /installs`), reads `GET /wallet`, and passes when `claim_state` is `claimed`; otherwise it
+  shows **Sign in with publik**, which opens the answer's `embed_url` in Redpen's sign-in window
+  (incognito, no new windows, `https` only, in no capability) until it reaches `/embed/done`, then
+  reads `GET /wallet` again. No answer or a 5xx shows "publik is not reachable. Check your
+  connection." with **Retry**; any other refusal shows its message with **Retry**. There is no other
+  way past, and nothing is retried by itself. While signed out the tray offers only **Sign in with
+  publik** and **Quit Redpen**.
+- **Usage counting** (module 11): after the gate, Publik's telemetry v1, exactly: `app_opened` once
+  per launch and `active_session` every 30 minutes, `POST https://publikhq.com/api/v1/telemetry`
+  with the install key as the bearer and a 5-second timeout, the body `{"v": 1, "app": "redpen",
+  "install_id", "event", "app_version", "os", "arch"}` and nothing else; the install id is the
+  shared one in the publik folder's `telemetry.json`. Off with `DO_NOT_TRACK`, `PUBLIK_TELEMETRY`
+  or `"usage": false` in the publik folder's `consent.json` (Settings → Privacy, "Count my use for
+  publik"). Answers are ignored, nothing is retried, nothing is shown.
 
 | # | Adaptation | Why |
 |---|---|---|
@@ -58,19 +78,22 @@ so and names the contract section. Read both before touching modules 02, 03, 04 
 | A2 | `device_name` is the generic label `Windows PC` or `Linux PC`; never the hostname. Named in `SECURITY.md` | Contract §3.2 |
 | A3 | HTTP goes through `redpen_core::net::HttpTransport` (reqwest with rustls in production, `FakeTransport` in tests) instead of the reference's `curl` shell-out, for `/installs`, `/installs/revoke`, `/wallet` and chat alike. The key is only ever in an in-memory `Authorization` header | Contract §3.3 allows reqwest on desktop; one transport means one fake and no key on a command line |
 | A4 | One AI client for every provider: `publik.rs` resolves the credential and hands `{base_url, key}` to `redpen_core::provider::AiClient`, which also serves own key and local | Contract §3.4 |
-| A5 | The status object is written to `<data dir>/status.json` (no key) and refreshed from `GET /wallet` at start and when Settings opens, only while publik API is the chosen AI provider and a credential exists; never while own key or local is chosen | Contract §7 |
+| A5 | The status object is written to `<data dir>/status.json` (no key) and refreshed from `GET /wallet` by the sign-in gate at each start (module 11), when Settings opens while publik API is the chosen AI provider, and after a plan page closes. In a build without an app token there is no gate, and the start-up read happens only while publik API is chosen and a credential exists | Contract §7; ADR-0011 |
 | A6 | `publik-smart` falls back to `publik-balanced` while `claim_state` is `anonymous`; the rule lives in `redpen_core::provider::tier` (`TierContext {quality, claim_state}`), fed by `publik.rs` | Contract §1, test 13 |
 | A7 | `dialects: ["chat_completions"]` in the `/installs` body | Redpen only speaks Chat Completions |
 | A8 | The reference's `search()` goes over `HttpTransport` too and returns `SearchOutcome`; 502 and 504 become `SearchError::ProviderFailed` | Contract §6a; module 09 needs one fakeable shape |
+| A9 | The sign-in page and the plan page show in Redpen's own sign-in window (label `publik-signin`), never in the system browser and never in a window with a capability: incognito, every new window denied, `https` addresses only (loopback `http` only while the API base URL is on loopback, for tests) | Publik's api guide; invariant 6 (its page can call no command) |
+| A10 | Use shows as a share, never as an amount of money: `remaining_percent` as "N% of your plan left", `prepaid_remaining_percent` as "N% prepaid left", both whole numbers rounded down, joined by " · " (`use_line`); no window shows a dollar amount derived from publik. `usage_daily` keeps `charge_micros` for the record | Publik's `/developers`: "never show a person an amount of money" |
 
-These are design rules for the module Redpen writes from the contract (ADR-0010); module 03's
-Design notes name the code that implements each. Its public names are the contract's
-(`DISCLOSURE`, `resolve_provider`, `provision`, `credential_path`, `balance_line`,
-`top_up_url_from_402`, `self_test`, `search`).
+These are design rules for the module Redpen writes from the contract (ADR-0010, ADR-0011);
+module 03's and module 11's Design notes name the code that implements each. Its public names are
+the contract's (`DISCLOSURE`, `resolve_provider`, `provision`, `credential_path`,
+`top_up_url_from_402`, `self_test`, `search`), with `use_line` in place of the contract's
+`balance_line` (A10).
 
-**Before implementing any module that touches Publik (03, 04, 09)**: fetch the three contract sources
-(and, for 03 and 09, `https://publikhq.com/skills/search.md`) again with `curl` (raw) and record
-changes in the spec's Design notes. Module 03 also asks the
+**Before implementing any module that touches Publik (03, 04, 09, 11)**: fetch the three contract
+sources (and, for 03 and 09, `https://publikhq.com/skills/search.md`; for 11, the api and telemetry
+guides) again with `curl` (raw) and record changes in the spec's Design notes. Module 03 also asks the
 maintainer to run `scripts/publik-proof` once (it prints the reply, the charge line and the
 `x-publik-*` header names, never the key).
 
@@ -79,15 +102,17 @@ maintainer to run `scripts/publik-proof` once (it prints the reply, the charge l
 | | publik API | Your own key | Local |
 |---|---|---|---|
 | Rewrites | yes | yes (any OpenAI-compatible `/chat/completions`) | yes (Ollama at `http://localhost:11434/v1`, or any OpenAI-compatible server on localhost) |
-| Cost | balance, see §8 | the user's provider bills them | free |
+| Cost | the user's publik plan or prepaid money, see §8 | the user's provider bills them | free |
 | Degrades | nothing | nothing | a small local chat model follows the minimal-edit rules less well (the guard catches it) |
 | Plagiarism check (web search) | yes, `POST /search`, one cent a search | yes, a Brave Search API key | no: a local model cannot search |
 
 Settings keep one choice: **AI provider** (`publik` | `own_key` | `local`, or unset). Resolution,
 exactly the contract's order (§4): when the AI provider is `own_key` and a key is saved,
-`publik::resolve_provider(Some(user_key))` returns it; otherwise `resolve_provider(None)` tries
-`PUBLIK_API_KEY`/`PUBLIK_API_BASE_URL`, then the credential file, then returns `NeedsConsent`. `local`
-never consults Publik and never spends its balance (contract test 12). An own key saved while
+`publik::resolve_provider(Some(user_key))` returns it; when it is `publik`, `resolve_provider(None)`
+tries `PUBLIK_API_KEY`/`PUBLIK_API_BASE_URL`, then the credential file, then returns
+`NeedsConsent`. While it is unset the answer is `NeedsConsent`, whatever credential exists: the
+sign-in gate leaves one on every computer, and text still leaves only after the consent view
+(module 11). `local` never consults Publik and never spends its balance (contract test 12). An own key saved while
 another provider is selected stays saved and unused.
 
 A second, separate choice, **Web search** (`publik` | `own_key`, or unset), serves the plagiarism
@@ -104,12 +129,15 @@ model installed. Install one in Ollama, or choose another provider."
 
 ## 4. First run and consent
 
-The consent screen appears on the **first AI action**, never at launch. The welcome window at first
-launch only explains the privacy model and the hotkey (module 06). The screen is one component
-(module 06) shown in two places:
+At launch a release opens with **Sign in with publik** (§2, module 11); signing in sends no text.
+The consent screen still appears on the **first AI action**, never at launch: signing in is not a
+choice of AI provider. The welcome window, after the gate on the first start, only explains the
+privacy model and the hotkey (module 06). The screen is one component (module 06) shown in two
+places:
 
-- **In the popup**, when a rewrite button is pressed with the AI provider unset, or set to publik API
-  with no credential. The pressed action is kept as the pending action.
+- **In the popup**, when a rewrite button is pressed while the AI provider is unset (whatever
+  credential exists), or set to publik API with no credential. The pressed action is kept as the
+  pending action.
 - **In Settings → Providers**, when publik API is chosen there with no credential (no pending
   action).
 
@@ -122,30 +150,19 @@ Consent screen, exact strings:
 - Buttons: **Continue with publik API** (primary), **Use my own key**, **Use a local model**.
 - Footer: "You can change this at any time in Settings → Providers."
 
-"Continue with publik API" calls `provision()` (`POST /installs`, contract §5). "Use my own key"
-opens Settings → Providers → Your own key. "Use a local model" opens Settings → Providers → Local,
-which shows Ollama's state. Declining sends nothing.
+"Continue with publik API" sets the AI provider to publik API and runs the pending action at once;
+it calls `provision()` (`POST /installs`, contract §5) only when no credential exists, which after
+the sign-in gate is never. "Use my own key" opens Settings → Providers → Your own key. "Use a local
+model" opens Settings → Providers → Local, which shows Ollama's state. Declining sends nothing.
 
-**The $0.00 start.** A new install starts at $0.00, so the first AI action of a fresh install would
-return 402. Redpen therefore branches on the `balance_micros` that `/installs` returns:
-
-- **`balance_micros == 0`**: the pending action is **not sent**. The popup (or Settings, where
-  there is no pending action) shows the first-run card: `balance_line(0, claim_state)` (for example
-  "$0.00 · link this computer for $0.05 of free use"), then `cost_sentence` verbatim, then the primary button
-  **Sign in with publik** (opens `claim_url`), then "Your checks keep working. When you
-  have linked this computer, press Try again." with **Try again**, then "Or: **Use my own key** ·
-  **Use a local model**". In Settings the card has no Try again; the next rewrite uses the new
-  setup.
-- **`balance_micros > 0`**: the pending action runs at once; the card shows as a banner above the
-  result.
-
-Once `claim_state` is `claimed`, the primary button reads **Add a plan or pack** and opens
-`add_credit_url`. Harper findings stay visible and usable above the card in every state.
+There is no first-run card any more (module 11): signing in happens in the gate, and a call that
+publik refuses for want of a plan explains itself with the 402 flow of §9. Harper findings stay
+visible and usable in every state.
 
 **The plagiarism check's consent** is its own screen, shown on the first press of **Plagiarism
 check** while Web search is unset (strings in module 09, scope 10): its data-path sentence names
-exactly what a search sends, and with no credential yet it shows `publik::DISCLOSURE` and the same
-$0.00 first-run card as rewrites.
+exactly what a search sends, and with no credential yet it shows `publik::DISCLOSURE`. Continue
+with publik API runs the check at once.
 
 ## 5. Feature map
 
@@ -458,7 +475,7 @@ With the user's own Brave Search API key it costs nothing on Publik.
 **Batch confirmation**: no Redpen action sends more than 10 metered calls; a rewrite sends at most
 one chat call (Another version and Try again are separate presses) and a plagiarism check at most 8
 searches, so neither needs the contract's batch confirmation; the check's button shows "Up to 8
-searches · up to $0.08 with publik API". The maintainer's gate scripts
+searches with publik API" (no amount of money, module 11). The maintainer's gate scripts
 (`scripts/gates`) do send batches: they print the number of calls and the tier, ask y/N, and after
 the first call print the measured cost per call from `x-publik-charge-micros`.
 
@@ -468,14 +485,18 @@ there because Grammarly Pro has one and GSpot already offers it on macOS.
 
 ## 9. Status and errors
 
-**Where the balance shows**: the tray menu (a disabled item, "$3.12 of publik balance"), the popup
-footer after an AI action ("publik-fast · $0.0002 · $3.12 of publik balance", the middle figure from
-`x-publik-charge-micros`), and Settings → Providers with the account button. Settings → Providers
-also shows "This month: $0.41 across 312 actions" from `usage_daily`.
+**Where use shows** (module 11): as a share from `GET /wallet`, never as an amount of money. The
+use line is `remaining_percent` as "N% of your plan left" and `prepaid_remaining_percent` as "N%
+prepaid left", joined by " · " ("82% of your plan left · 40% prepaid left"); with neither there is
+no line. It shows in the tray menu (a disabled item), the popup footer after an AI action
+("publik-fast · 82% of your plan left"), the plagiarism footer ("Searched with publik API · 8
+searches · 82% of your plan left") and Settings → Providers with the account button. Settings →
+Providers also shows "This month: 312 actions" from `usage_daily`, a count without what it cost.
 
 | Response | Popup |
 |---|---|
-| 402 | `error.message`, exactly one link (`error.top_up_url`, labelled "Sign in with publik" while anonymous, "Add a plan or pack" once claimed), then "or use your own key or a local model in Settings". Findings still usable. Nothing cached |
+| 402 with `error.plan_embed_url` or `error.embed_url` | `error.message`; when `error.why` and `error.features` are both there, "Why you may need credit", the why, "Credit powers these features:" and the features as a list; then **Get a plan**, which opens the plan page (`plan_embed_url`, else `embed_url`) in Redpen's sign-in window (`open_account_link` kind `plan`) and, once it closes, reads `GET /wallet` again and offers **Try again**; and **Use my own key** (Settings → Providers). Findings still usable. Nothing cached |
+| 402 with neither | `error.message`, exactly one link (`error.top_up_url`, opened in the system browser, labelled "Sign in with publik" while anonymous, "Add a plan or pack" once claimed), then "or use your own key or a local model in Settings". Findings still usable. Nothing cached |
 | 401, 403 `install_revoked` | "publik API disconnected this computer." with **Reconnect** (provision again under the kept `install_id`) |
 | 429 | `error.message`, no retry |
 | 503 | "publik API is busy; try again in a moment" with **Try again** |
@@ -483,12 +504,16 @@ also shows "This month: $0.41 across 312 actions" from `usage_daily`.
 | timeout | "publik API did not answer within 30 seconds. Try again." (Publik may still settle the call; no automatic retry) |
 | offline | "No connection. Rewrites need a connection or a local model; checking still works." |
 
-A success after a 402 clears the needs-credit state. Idempotency keys for each kind of Try again are
+Only `https` addresses of a 402 are kept. The plan address is held in memory with the 402, never
+written to disk, and used at most 30 minutes after it arrived; after that **Get a plan** reads
+`GET /wallet` first and uses its `plan_embed_url`, else falls back to the `top_up_url` link. A
+success after a 402 clears the needs-credit state. Idempotency keys for each kind of Try again are
 in §5; module 03 checks on the maintainer's first real run that a repeat after linking succeeds.
 
-A plagiarism check uses the same publik messages, except that a 402 offers "or use your own search
-key in Settings" and offline says "No connection. A plagiarism check needs a connection; checking
-still works."; a 502 or 504 marks only that sentence "The search provider failed for this
+A plagiarism check uses the same publik messages, except that a 402 without a plan address offers
+"or use your own search key in Settings" (with one, the plan offer above, whose **Use my own key**
+opens the search key's section) and offline says "No connection. A plagiarism check needs a
+connection; checking still works."; a 502 or 504 marks only that sentence "The search provider failed for this
 sentence; nothing was charged." and the check goes on. Module 09 (scope 12) lists every string.
 
 ## 10. Privacy
@@ -498,9 +523,13 @@ sentence; nothing was charged." and the check goes on. Module 09 (scope 12) list
 | Checks (F2) | nothing | everything |
 | Rewrites (F3) | the selected text after redaction, the action's prompt, dialect, style | the rest of the document, the window title, the process name, the clipboard |
 | Plagiarism check (F14) | up to 8 quoted phrases of at most 12 words from the selection, none overlapping an email, phone number, IBAN or long digit run | the rest of the selection, the document, the window title, the process name; result pages are never opened by Redpen |
-| Publik setup | the `/installs` body of contract §5, with `device_name` a generic label | the hostname, the user name |
+| Publik setup | the `/installs` body of contract §5, with `device_name` a generic label (on the first start, in the sign-in gate) | the hostname, the user name |
+| Sign-in gate (each start) | one `GET /wallet` with the install key (more while signing in, one after each sign-in window closes) | any text, the settings, the dictionary |
+| Usage counting (after the gate) | `app_opened` once, then `active_session` every 30 minutes: exactly `v`, `app`, `install_id` (a random id shared by publik apps), `event`, `app_version`, `os`, `arch`, with the install key; off with `DO_NOT_TRACK`, `PUBLIK_TELEMETRY` or Settings → Privacy | any text, what was checked or rewritten, the hostname, the user name |
 
-Redaction (Settings → Privacy, on by default) replaces emails, phone numbers, IBANs, card-shaped
+The sign-in page itself is publik's, in Redpen's sign-in window, which keeps nothing (incognito)
+and can call none of Redpen's commands. Redaction (Settings → Privacy, on by default) replaces
+emails, phone numbers, IBANs, card-shaped
 digit runs and other runs of 8 or more digits with markers before any chat call and restores them
 after (module 04). Password fields, secure input, blocklisted apps and elevated windows are refused
 before capture and before Accept pastes (module 05). The opt-in sent log (off by default, deleted
@@ -531,10 +560,13 @@ acceptance test 11). Redpen's own tests, each with its fake responses in the nam
 | R9 | Redaction round trip; dropped and invented markers refused with their messages | three answers | 04 |
 | R10 | Tier per action; smart only with Best and `claimed` | any 200 | 04 |
 | R11 | `x-publik-charge-micros` sums into `usage_daily` per feature and day | answers with headers | 03 |
-| R12 | Consent never at launch; shown on the first AI action; declining sends nothing; no `GET /wallet` at start unless publik API is chosen | none | 03, 06 |
-| R13 | `/installs` answers `balance_micros: 0`: first-run card, pending action not sent, findings shown | 201 body | 03, 06 |
+| R12 | Consent never at launch; shown on the first AI action while no AI provider is chosen, whatever credential exists; declining sends nothing. In a build with an app token the start sends only the sign-in gate's requests and the usage events, no text; without one, no `GET /wallet` at start unless publik API is chosen | none | 03, 06, 11 |
+| R13 | Continue with publik API runs the pending action at once, with no first-run card, whatever `balance_micros` `/installs` gave | 201 body | 03, 06, 11 |
 | R14 | A plagiarism check sends at most 8 searches, only quoted phrases of at most 12 words, never a redaction match, and never requests a result page | recorded search answers | 09 |
 | R15 | Search 402 stops the check with one link; 502/504 marks one sentence, costs nothing and is not retried; the own search key comes first | 402, 502, Brave answers | 03, 09 |
+| R16 | The sign-in gate: `POST /installs` then `GET /wallet`, `claimed` passes, no window but the gate's before, the shortcut only after; no answer or a 5xx is "not reachable", a refusal its message; Retry repeats from the start; nothing retried by itself | installs, wallet answers | 11 |
+| R17 | Usage counting: one `app_opened`, one `active_session` per 30 minutes, exactly the seven fields, the install key, 5 s, answers ignored; each off switch sends nothing and writes no `telemetry.json` | 204, 400, 404 | 11 |
+| R18 | A 402 with a plan address offers Get a plan (kind `plan`) and Use my own key, with the why and the features; without one, the single link; no window shows a dollar amount from publik | 402 bodies | 11 |
 
 ## 12. CONTRIBUTING.md block
 
@@ -544,14 +576,17 @@ acceptance test 11). Redpen's own tests, each with its fake responses in the nam
 - Models: publik-fast, publik-balanced, publik-smart only; never a vendor model name
 - Key: per-install `pk_` from POST /installs, stored at the publik credential path; env PUBLIK_API_KEY / PUBLIK_API_BASE_URL override
 - App token: publik-app-token.txt (public by design, committed) or PUBLIK_APP_TOKEN
-- 402: show error.message plus error.top_up_url only
+- 402: show error.message; with error.plan_embed_url or error.embed_url, Get a plan inside the app (and error.why with error.features), else error.top_up_url only
+- Use: show remaining_percent and prepaid_remaining_percent as shares; never an amount of money
 - Never print or log a key
 - Self-test: PUBLIK_SELF_TEST=1 makes the built app print one `publik self-test:` line and exit
 - Docs: https://publikhq.com/llms.txt, https://publikhq.com/developers, https://publikhq.com/skills/setup.md
 - Web search: POST /search {"q","count"}; one cent a search; the user's own search key, when set, comes first
 - Redpen products: ai.chat, search
 - Redpen tiers: publik-fast for Fix grammar; publik-balanced for Clearer, Shorter, More formal, Friendlier and Custom; publik-smart for those five only when Rewrite quality is Best and the computer is linked
-- The module lives at app/src-tauri/src/publik.rs, written from docs/PUBLIK-CONTRACT.md (ADR-0010): no sign-in gate, no usage telemetry
+- The module lives at app/src-tauri/src/publik.rs, written from docs/PUBLIK-CONTRACT.md and Publik's guides, never copied from the reference (ADR-0011)
+- Sign in with publik before any window (app/src-tauri/src/gate.rs); Retry when publik is not reachable, no other way past
+- Usage counting: telemetry v1, app_opened and active_session every 30 minutes; off with DO_NOT_TRACK, PUBLIK_TELEMETRY or "usage": false in consent.json; CI sets DO_NOT_TRACK=1
 - No retries on Publik calls; Try again is a button. Rewrite answers and search results are cached on disk for at most 7 days
 - Plagiarism check: at most 8 searches per check, quoted phrases of at most 12 words, snippets only; result pages are never fetched
 - Chat always sends a tier. Idempotency key: first 32 hex of the cache key, or of SHA-256(<key>:<n>) after n invalid answers

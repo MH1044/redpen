@@ -22,9 +22,6 @@ export type { Action, ConnectOutcome, ConsentInfo, RewriteOutcome, Session, Styl
 /** An error as a command returns it: `{kind, message}` plus its own fields. */
 export type UiError = CommandError
 
-/** The first-run card: what Continue with publik API returned. */
-export type FirstRunCard = ConnectOutcome
-
 /** The actions on keys 1 to 6, in that order. */
 export const ACTIONS: readonly Action[] = [
   'fix-grammar',
@@ -62,14 +59,16 @@ export function shownStyle(retry: RewriteArgs, outcome: RewriteOutcome): Style {
  * The popup's views. `retry` is the last `rewrite` call's arguments: Try again sends them
  * unchanged (the core counts the validation retries), Another version with `variant` one higher,
  * and the result view's style selector with the chosen `style` and `variant` 0. A first press
- * names no style, so the default style of Settings → General applies.
- * `banner` is the first-run card shown above a result when publik API was just set up with a
- * balance. `customOpen` shows the instruction field of Custom.
+ * names no style, so the default style of Settings → General applies. `customOpen` shows the
+ * instruction field of Custom.
  *
  * Module 09 adds `plagiarism` (the check running, then its report; its own state is the reducer
  * of `state/plagiarism.ts`) and `search-consent` (the first press of Plagiarism check with no web
- * search set up). The first-run card serves both: its `pending` is the rewrite action or
- * `plagiarism`, and Try again sends whichever it was.
+ * search set up).
+ *
+ * Module 11 removes the first-run card: Continue with publik API runs the pending action at once
+ * (signing in happens at start, and a 402 explains itself with its plan offer). After **Get a
+ * plan** the plan window has closed (`planClosed`), and the error view offers Try again.
  */
 export type PopupState =
   | { view: 'check'; session: Session; customOpen?: boolean }
@@ -79,14 +78,12 @@ export type PopupState =
       action: Action
       providerLine: string
       retry: RewriteArgs
-      banner?: FirstRunCard
     }
   | {
       view: 'result'
       session: Session
       outcome: RewriteOutcome
       retry: RewriteArgs
-      banner?: FirstRunCard
     }
   | {
       view: 'consent'
@@ -94,14 +91,6 @@ export type PopupState =
       pending: Action
       info: ConsentInfo | null
       retry: RewriteArgs
-    }
-  | {
-      view: 'first-run'
-      session: Session
-      pending: Action | 'plagiarism'
-      card: FirstRunCard
-      /** The rewrite to send again; absent when the pending action is the plagiarism check. */
-      retry?: RewriteArgs
     }
   | { view: 'plagiarism'; session: Session }
   | { view: 'search-consent'; session: Session; info: SearchConsentInfo | null }
@@ -112,6 +101,8 @@ export type PopupState =
       retry?: RewriteArgs
       /** The result an Accept that failed was for, which Copy then copies. */
       resultId?: string
+      /** After a 402: the plan window opened by Get a plan has closed. */
+      planClosed?: boolean
     }
 
 export type PopupEvent =
@@ -129,14 +120,17 @@ export type PopupEvent =
   | { type: 'plagiarism' }
   /** `plagiarism_check` could not start; `NeedsSearchConsent` carries the consent's strings. */
   | { type: 'plagiarism-failed'; error: UiError }
-  /** A button of the search consent, or **Use my own search key** on the first-run card. */
+  /** A button of the search consent. */
   | { type: 'search-consent'; choice: 'publik' | 'own_key' }
   /** `search_choose("publik")` on a computer already set up: the check runs now. */
   | { type: 'search-chosen' }
   | { type: 'connected'; outcome: ConnectOutcome }
   | { type: 'connect-failed'; error: UiError }
   | { type: 'command-failed'; error: UiError }
+  /** The 402's way out: Get a plan, or the one top-up link. */
   | { type: 'account' }
+  /** The plan window Get a plan opened has closed (and the wallet was read again). */
+  | { type: 'plan-closed' }
   | { type: 'try-again' }
   | { type: 'another-version' }
   | { type: 'back' }
@@ -168,10 +162,14 @@ export function initial(session: Session): PopupState {
   return { view: 'check', session }
 }
 
-/** The one way out an error offers (docs/PUBLIK-INTEGRATION.md §9): a button, a link or none. */
+/**
+ * The way out an error offers (docs/PUBLIK-INTEGRATION.md §9): a button, a link or none. A 402
+ * with a plan address offers the plan (`plan`: Get a plan and Use my own key, module 11).
+ */
 export type WayOut =
   | { kind: 'try-again' }
   | { kind: 'reconnect' }
+  | { kind: 'plan' }
   | { kind: 'top-up'; label: string }
   | { kind: 'copy' }
   | { kind: 'settings'; section?: ProvidersSection }
@@ -201,15 +199,50 @@ const IN_SETTINGS: Record<string, ProvidersSection | null> = {
   NeedsSearchProvider: 'search',
 }
 
+/** A 402's fields that the plan offer reads (module 11, Scope 9). */
+export interface PlanFields {
+  plan_embed_url?: unknown
+  embed_url?: unknown
+  why?: unknown
+  features?: unknown
+  /** The error's other fields, which the plan offer does not read. */
+  [field: string]: unknown
+}
+
+function text(v: unknown): string | null {
+  return typeof v === 'string' && v.trim() !== '' ? v : null
+}
+
+/**
+ * Whether a 402 offers a plan inside Redpen: it carries `plan_embed_url` or, while that is
+ * absent, `embed_url`. Without either, today's single top-up link stands.
+ */
+export function offersPlan(offer: PlanFields | null | undefined): boolean {
+  return Boolean(offer && (text(offer.plan_embed_url) ?? text(offer.embed_url)))
+}
+
+/** The why and the features of a 402, shown only when both are there. */
+export function planReasons(
+  offer: PlanFields | null | undefined,
+): { why: string; features: string[] } | null {
+  const why = text(offer?.why)
+  const listed: unknown = offer?.features
+  const features = Array.isArray(listed)
+    ? listed.filter((f): f is string => typeof f === 'string' && f.trim() !== '')
+    : []
+  return why && features.length > 0 ? { why, features } : null
+}
+
 /**
  * What the error card offers for `error`: Try again only where the error allows and there is a
- * call to repeat; Reconnect after publik API disconnected this computer; the 402's one link,
- * labelled by the claim state; Copy when Accept could not type into the window or the clipboard
- * was busy; Settings where
- * the cure is there; nothing otherwise (offline, a refused request, a selection too long).
+ * call to repeat; Reconnect after publik API disconnected this computer; for a 402 the plan offer
+ * when it carries a plan address, else its one link, labelled by the claim state; Copy when Accept
+ * could not type into the window or the clipboard was busy; Settings where the cure is there;
+ * nothing otherwise (offline, a refused request, a selection too long).
  */
 export function wayOut(error: UiError, canRetry: boolean): WayOut {
   if (error.kind === 'NeedsCredit') {
+    if (offersPlan(error)) return { kind: 'plan' }
     const label = error.claim_state === 'claimed' ? 'Add a plan or pack' : 'Sign in with publik'
     return typeof error.top_up_url === 'string' ? { kind: 'top-up', label } : null
   }
@@ -227,7 +260,7 @@ function stay(state: PopupState): Step {
 }
 
 /** The loading view for `retry`, with the effect that runs it. */
-function load(state: PopupState, retry: RewriteArgs, banner?: FirstRunCard): Step {
+function load(state: PopupState, retry: RewriteArgs): Step {
   const providerLine = state.session.provider_lines?.[retry.action] ?? ''
   const loading: PopupState = {
     view: 'loading',
@@ -236,7 +269,6 @@ function load(state: PopupState, retry: RewriteArgs, banner?: FirstRunCard): Ste
     providerLine,
     retry,
   }
-  if (banner) loading.banner = banner
   return { state: loading, effects: [{ call: 'rewrite', args: retry }] }
 }
 
@@ -282,19 +314,14 @@ function copyIn(state: PopupState): Step {
 }
 
 /**
- * The account link: on the first-run card (or its banner) Sign in with publik, or Add a plan or
- * pack once linked; on a 402 the top-up link the error carries. Always a kind, never a URL.
+ * A 402's way out: **Get a plan** (`plan`, the plan page in Redpen's sign-in window) when the
+ * error carries a plan address, else the one top-up link it carries (`top_up`). Always a kind,
+ * never a URL.
  */
 function accountIn(state: PopupState): Step {
-  let kind: LinkKind | null = null
-  if (state.view === 'first-run') {
-    kind = state.card.claim_state === 'claimed' ? 'add_credit' : 'claim'
-  } else if ((state.view === 'loading' || state.view === 'result') && state.banner) {
-    kind = state.banner.claim_state === 'claimed' ? 'add_credit' : 'claim'
-  } else if (state.view === 'error' && state.error.kind === 'NeedsCredit') {
-    kind = 'top_up'
-  }
-  return kind ? { state, effects: [{ call: 'open_account_link', kind }] } : stay(state)
+  if (state.view !== 'error' || state.error.kind !== 'NeedsCredit') return stay(state)
+  const kind: LinkKind = offersPlan(state.error) ? 'plan' : 'top_up'
+  return { state, effects: [{ call: 'open_account_link', kind }] }
 }
 
 /** The plagiarism view, with the effect that runs the check. */
@@ -363,7 +390,6 @@ export function reduce(state: PopupState, event: PopupEvent): Step {
         session: state.session,
         outcome: event.outcome,
         retry: state.retry,
-        ...(state.banner ? { banner: state.banner } : {}),
       })
 
     case 'rewrite-failed':
@@ -404,21 +430,22 @@ export function reduce(state: PopupState, event: PopupEvent): Step {
       return load(state, { ...state.retry, style: event.style, variant: 0 })
 
     case 'consent':
-      if (state.view !== 'consent' && state.view !== 'first-run' && state.view !== 'error') {
-        return stay(state)
-      }
+      if (state.view !== 'consent' && state.view !== 'error') return stay(state)
       if (event.choice !== 'publik') {
         return {
           state,
           effects: [{ call: 'open_settings', tab: 'providers', section: event.choice }],
         }
       }
-      // Continue with publik API, or Reconnect; on the first-run card the computer is set up.
-      if (state.view === 'first-run') return stay(state)
+      // Continue with publik API, or Reconnect.
       return { state, effects: [{ call: 'publik_connect' }] }
 
     case 'account':
       return accountIn(state)
+
+    case 'plan-closed':
+      if (state.view !== 'error' || state.error.kind !== 'NeedsCredit') return stay(state)
+      return stay({ ...state, planClosed: true })
 
     case 'plagiarism':
       return state.view === 'check' ? runPlagiarism(state) : stay(state)
@@ -435,51 +462,29 @@ export function reduce(state: PopupState, event: PopupEvent): Step {
         info: (event.error.consent as SearchConsentInfo | undefined) ?? null,
       })
 
-    case 'search-consent': {
-      const pendingSearch = state.view === 'first-run' && state.pending === 'plagiarism'
-      if (state.view !== 'search-consent' && !pendingSearch) return stay(state)
+    case 'search-consent':
+      if (state.view !== 'search-consent') return stay(state)
       if (event.choice === 'own_key') {
         return { state, effects: [{ call: 'open_settings', tab: 'providers', section: 'search' }] }
       }
-      // On the first-run card the computer is set up already.
-      if (state.view !== 'search-consent') return stay(state)
       return { state, effects: [{ call: 'search_choose', choice: 'publik' }] }
-    }
 
     case 'search-chosen':
       return state.view === 'search-consent' ? runPlagiarism(state) : stay(state)
 
-    case 'connected': {
-      if (state.view === 'search-consent') {
-        // publik API was just set up for the search: with a balance the check runs at once; at
-        // $0.00 it is not sent, and the first-run card shows with Try again.
-        if (event.outcome.run_pending) return runPlagiarism(state)
-        return stay({
-          view: 'first-run',
-          session: state.session,
-          pending: 'plagiarism',
-          card: event.outcome,
-        })
-      }
+    case 'connected':
+      // publik API is chosen now: the pending action runs at once, with no card in between
+      // (module 11). A 402 on it explains itself with its plan offer.
+      if (state.view === 'search-consent') return runPlagiarism(state)
       if (state.view !== 'consent' && state.view !== 'error') return stay(state)
       if (!state.retry) return backToCheck(state)
-      if (event.outcome.run_pending) return load(state, state.retry, event.outcome)
-      return stay({
-        view: 'first-run',
-        session: state.session,
-        pending: state.retry.action,
-        card: event.outcome,
-        retry: state.retry,
-      })
-    }
+      return load(state, state.retry)
 
     case 'connect-failed':
       if (state.view === 'search-consent') {
         return stay({ view: 'error', session: state.session, error: event.error })
       }
-      if (state.view !== 'consent' && state.view !== 'error' && state.view !== 'first-run') {
-        return stay(state)
-      }
+      if (state.view !== 'consent' && state.view !== 'error') return stay(state)
       return stay({
         view: 'error',
         session: state.session,
@@ -488,13 +493,7 @@ export function reduce(state: PopupState, event: PopupEvent): Step {
       })
 
     case 'try-again':
-      if (state.view === 'first-run' && state.pending === 'plagiarism') {
-        return runPlagiarism(state)
-      }
-      if (
-        (state.view === 'error' || state.view === 'first-run' || state.view === 'consent') &&
-        state.retry
-      ) {
+      if ((state.view === 'error' || state.view === 'consent') && state.retry) {
         return load(state, state.retry)
       }
       return stay(state)

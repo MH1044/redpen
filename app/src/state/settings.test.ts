@@ -1,5 +1,5 @@
 // Unit tests of the Settings window's state: where it opens, the shortcut recorder, the lists it
-// edits, and the AI provider choice with its consent view and first-run card.
+// edits, and the AI provider choice with its consent view.
 
 import { describe, expect, it } from 'vitest'
 import type { ConnectOutcome } from '../ipc'
@@ -42,19 +42,13 @@ function outcome(runPending: boolean): ConnectOutcome {
     status: {
       provider: 'publik',
       claim_state: 'anonymous',
-      balance_micros: runPending ? 50_000 : 0,
-      last_charge_micros: null,
-      last_request_id: null,
-      starter_remaining_micros: 0,
-      week_used_micros: 0,
-      week_budget_micros: null,
-      week_resets_at: null,
       needs_credit: false,
       disconnected: false,
+      use_line: null,
       updated_at_ms: 0,
     },
     run_pending: runPending,
-    balance_line: 'line',
+    use_line: null,
     cost_sentence: 'cost',
     claim_url: 'https://publikhq.com/claim/x',
     claim_state: 'anonymous',
@@ -227,14 +221,14 @@ describe('the AI provider choice', () => {
     expect(providersReduce(pressed.state, { type: 'connect' }).effects).toEqual([])
   })
 
-  it('at $0.00 shows the first-run card; with a balance, the publik section', () => {
+  it('goes to the publik section after Continue, with no first-run card (module 11)', () => {
     const zero = run(
       NO_PROVIDER,
       { type: 'choose', choice: 'publik', publikReady: false },
       { type: 'connect' },
       { type: 'connected', outcome: outcome(false) },
     )
-    expect(zero.state).toEqual({ chosen: 'publik', pane: 'first-run', card: outcome(false) })
+    expect(zero.state).toEqual({ chosen: 'publik', pane: 'publik' })
     const funded = run(
       NO_PROVIDER,
       { type: 'choose', choice: 'publik', publikReady: false },

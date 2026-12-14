@@ -9,7 +9,7 @@
 //
 // Expected values come from the spec's Design notes (the events, the effects and the key map),
 // docs/PRODUCT.md §5 (the check view's Accept on Enter), docs/PUBLIK-INTEGRATION.md §4 and §5
-// (consent, the first-run card, `variant`, Try again) and the fixtures below, which are true by
+// (consent, `variant`, Try again) and the fixtures below, which are true by
 // construction: the session is module 01's reference finding for corpus sentence c01, and each
 // outcome's diff joins back into both texts (tests/cases/06-popup-and-settings-ui/REFERENCE.md).
 
@@ -341,9 +341,11 @@ describe('t03: rewriting from the popup', () => {
 })
 
 // ---------------------------------------------------------------------------------------------
-// Bullet 4: NeedsConsent → consent view → publik_connect → first-run view → Try again.
+// Bullet 4: NeedsConsent → consent view → publik_connect → the pending action. Module 11 removed
+// the first-run card (docs/modules/11-publik-sign-in-and-usage.md, Scope 8): Continue with publik
+// API runs the pending action at once.
 
-describe('t04: consent and the first-run card', () => {
+describe('t04: consent', () => {
   it('t04: NeedsConsent opens the consent view with the pending action', () => {
     const loading = reduce(CHECK, { type: 'action', action: 'clearer' })
     const failed = reduce(loading.state, { type: 'rewrite-failed', error: NEEDS_CONSENT })
@@ -357,19 +359,16 @@ describe('t04: consent and the first-run card', () => {
     expect(pressed.effects).toEqual([{ call: 'publik_connect' }])
   })
 
-  it('t04: run_pending false gives the first-run view, and Try again loads the pending action', () => {
+  it('t04: a set-up at $0.00 no longer holds the pending action: it runs at once (module 11)', () => {
     const connected = run(
       consent(),
       { type: 'consent', choice: 'publik' },
       { type: 'connected', outcome: AT_ZERO },
     )
-    expect(inView(connected.state, 'first-run').pending).toBe('clearer')
+    expect(inView(connected.state, 'loading').action).toBe('clearer')
     expect(connected.state.session).toEqual(SESSION)
-    expect(calls(connected.effects)).toEqual(['publik_connect'])
-
-    const again = reduce(connected.state, { type: 'try-again' })
-    expect(inView(again.state, 'loading').action).toBe('clearer')
-    expect(again.effects).toEqual([rewrite('clearer', 0)])
+    expect(calls(connected.effects)).toEqual(['publik_connect', 'rewrite'])
+    expect(connected.state).not.toHaveProperty('banner')
   })
 
   it('t04: run_pending true runs the pending action at once', () => {
@@ -444,14 +443,14 @@ describe('t11: the keyboard', () => {
     ])
   })
 
-  it('s: Escape goes back from the result, consent, first-run and error views', () => {
-    const firstRun = run(consent(), { type: 'connected', outcome: AT_ZERO }).state
+  it('s: Escape goes back from the result, consent, loading and error views', () => {
+    const loading = run(consent(), { type: 'connected', outcome: AT_ZERO }).state
     const error = run(
       CHECK,
       { type: 'action', action: 'clearer' },
       { type: 'rewrite-failed', error: INVALID_ANSWER },
     ).state
-    for (const from of [resultOf('clearer', CLEARER), consent(), firstRun, error]) {
+    for (const from of [resultOf('clearer', CLEARER), consent(), loading, error]) {
       const back = reduce(from, key('Escape'))
       expect(inView(back.state, 'check').session).toEqual(SESSION)
       expect(back.effects).toEqual([])

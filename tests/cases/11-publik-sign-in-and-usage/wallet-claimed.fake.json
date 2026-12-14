@@ -1,0 +1,23 @@
+{
+  "about": "GET /wallet, 200, once someone has signed in on this computer: claim_state claimed, which lets the gate pass (the spec, Scope 1). Signed in with the free starter only: no plan and no top-up, so the plan shares and prepaid_remaining_percent are null and no use line shows (the spec, Scope 10; /developers, GET /wallet fields). Every value is invented.",
+  "status": 200,
+  "headers": {
+    "x-publik-balance": "50000",
+    "x-publik-claim-state": "claimed"
+  },
+  "body": {
+    "object": "wallet",
+    "balance_micros": 50000,
+    "claim_state": "claimed",
+    "claim_url": "https://publikhq.com/claim/fake-claim-token",
+    "add_credit_url": "https://publikhq.com/account/add-credit",
+    "starter": {
+      "remaining_micros": 50000,
+      "expires_at": "2027-01-06T00:00:00Z"
+    },
+    "used_percent": null,
+    "remaining_percent": null,
+    "resets_at": null,
+    "prepaid_remaining_percent": null
+  }
+}

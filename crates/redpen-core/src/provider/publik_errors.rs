@@ -2,7 +2,10 @@
 //! docs/PUBLIK-INTEGRATION.md §9, docs/modules/03-publik.md, Interfaces).
 //!
 //! publik API answers an error with a JSON body, `{"error": {"message", "code", ...}}`, and a
-//! 402 adds `error.top_up_url`, the one link the interface may show. The messages publik writes
+//! 402 adds `error.top_up_url` and, optionally, `error.plan_embed_url`, `error.embed_url`,
+//! `error.why` and `error.features` (docs/modules/11-publik-sign-in-and-usage.md, Scope 9): the
+//! plan page **Get a plan** shows inside Redpen, and the app's reason for credit. Only `https`
+//! addresses are kept. The messages publik writes
 //! are shown as they are (trimmed, at most 500 characters, control characters dropped); when a
 //! body has none, the fixed texts below stand in. [`map_publik_error`] is the one mapping, used
 //! by [`super::AiClient`] for chat and by the app's `publik.rs` for `/wallet` and web search.
@@ -40,6 +43,8 @@ pub const INSTALL_REVOKED: &str = "install_revoked";
 
 /// The longest message from publik that is shown.
 const MAX_MESSAGE_CHARS: usize = 500;
+/// The most features of a 402's `error.features` that are kept.
+const MAX_FEATURES: usize = 20;
 
 /// "publik API could not set up this computer (500). Use your own key for now."
 pub fn provision_failed_message(code: u16) -> String {
@@ -55,6 +60,15 @@ pub struct PublikErrorBody {
     pub code: Option<String>,
     /// `error.top_up_url`, only when it is an `https` address with a host.
     pub top_up_url: Option<String>,
+    /// `error.plan_embed_url` of a 402: the plan page shown inside Redpen, only `https`.
+    pub plan_embed_url: Option<String>,
+    /// `error.embed_url` of a 402: the sign-in page, used for a plan while there is no plan
+    /// address; only `https`.
+    pub embed_url: Option<String>,
+    /// `error.why` of a 402: the app's reason for credit, cleaned for display.
+    pub why: Option<String>,
+    /// `error.features` of a 402: the features credit powers, each cleaned; empty without them.
+    pub features: Vec<String>,
 }
 
 /// Reads an error body. Anything that is not the documented shape gives empty parts, never a
@@ -65,16 +79,38 @@ pub fn parse_error_body(body: &[u8]) -> PublikErrorBody {
     };
     let text = |v: Option<&Value>| v.and_then(Value::as_str).map(str::to_string);
     match value.get("error") {
-        Some(Value::Object(error)) => PublikErrorBody {
-            message: text(error.get("message")).and_then(|m| clean_message(&m)),
-            code: text(error.get("code")).or_else(|| text(error.get("type"))),
-            top_up_url: text(error.get("top_up_url")).filter(|u| is_https_link(u)),
-        },
+        Some(Value::Object(error)) => {
+            let link = |name: &str| {
+                text(error.get(name))
+                    .filter(|u| is_https_link(u))
+                    .map(|u| u.trim().to_string())
+            };
+            PublikErrorBody {
+                message: text(error.get("message")).and_then(|m| clean_message(&m)),
+                code: text(error.get("code")).or_else(|| text(error.get("type"))),
+                top_up_url: text(error.get("top_up_url")).filter(|u| is_https_link(u)),
+                plan_embed_url: link("plan_embed_url"),
+                embed_url: link("embed_url"),
+                why: text(error.get("why")).and_then(|w| clean_message(&w)),
+                features: error
+                    .get("features")
+                    .and_then(Value::as_array)
+                    .map(|items| {
+                        items
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .filter_map(clean_message)
+                            .take(MAX_FEATURES)
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            }
+        }
         // The device-flow shape, `{"error": "code", "message": "..."}`.
         Some(Value::String(code)) => PublikErrorBody {
             message: text(value.get("message")).and_then(|m| clean_message(&m)),
             code: Some(code.clone()),
-            top_up_url: None,
+            ..PublikErrorBody::default()
         },
         _ => PublikErrorBody::default(),
     }
@@ -89,7 +125,7 @@ pub fn top_up_url_from_402(body: &[u8]) -> Option<String> {
 ///
 /// | Status | Error |
 /// |---|---|
-/// | 402 | `NeedsCredit {message, top_up_url}` |
+/// | 402 | `NeedsCredit {message, top_up_url, plan_embed_url, embed_url, why, features}` |
 /// | 401, 403 `install_revoked` | `Disconnected` |
 /// | 429 | `PublikRateLimited {message}` |
 /// | 503 | `PublikBusy` |
@@ -102,6 +138,10 @@ pub fn map_publik_error(status: u16, body: &[u8]) -> AiError {
                 .message
                 .unwrap_or_else(|| NEEDS_CREDIT_FALLBACK.to_string()),
             top_up_url: parsed.top_up_url,
+            plan_embed_url: parsed.plan_embed_url,
+            embed_url: parsed.embed_url,
+            why: parsed.why,
+            features: parsed.features,
         },
         401 => AiError::Disconnected,
         403 if parsed.code.as_deref() == Some(INSTALL_REVOKED) => AiError::Disconnected,
@@ -169,20 +209,45 @@ mod tests {
             );
             assert_eq!(
                 map_publik_error(402, &b),
-                AiError::NeedsCredit {
-                    message: message.into(),
-                    top_up_url: Some(url.into())
-                }
+                AiError::needs_credit(message, Some(url.into()))
             );
             assert_eq!(top_up_url_from_402(&b).as_deref(), Some(url));
         }
         assert_eq!(
             map_publik_error(402, b"not json"),
+            AiError::needs_credit(NEEDS_CREDIT_FALLBACK, None)
+        );
+    }
+
+    #[test]
+    fn a_402_carries_the_plan_offer_when_publik_sends_one() {
+        let b = body(json!({"error": {
+            "message": "Your plan is used up.",
+            "top_up_url": "https://publikhq.com/wallet",
+            "plan_embed_url": "https://publikhq.com/embed/plan/ticket-a",
+            "embed_url": "https://publikhq.com/embed/sign-in/ticket-b",
+            "why": "  Redpen's rewrites\nrun on AI. ",
+            "features": ["Fix grammar", "", 7, "Plagiarism check\u{1b}"]
+        }}));
+        assert_eq!(
+            map_publik_error(402, &b),
             AiError::NeedsCredit {
-                message: NEEDS_CREDIT_FALLBACK.into(),
-                top_up_url: None
+                message: "Your plan is used up.".into(),
+                top_up_url: Some("https://publikhq.com/wallet".into()),
+                plan_embed_url: Some("https://publikhq.com/embed/plan/ticket-a".into()),
+                embed_url: Some("https://publikhq.com/embed/sign-in/ticket-b".into()),
+                why: Some("Redpen's rewrites run on AI.".into()),
+                features: vec!["Fix grammar".into(), "Plagiarism check".into()],
             }
         );
+        // Only https addresses are kept, and a body without the fields has none.
+        let plain = body(json!({"error": {"message": "m",
+            "plan_embed_url": "http://publikhq.com/embed/plan/x",
+            "embed_url": "javascript:alert(1)"}}));
+        let parsed = parse_error_body(&plain);
+        assert_eq!((parsed.plan_embed_url, parsed.embed_url), (None, None));
+        assert!(parsed.features.is_empty());
+        assert_eq!(parsed.why, None);
     }
 
     #[test]

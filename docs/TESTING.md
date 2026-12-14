@@ -192,9 +192,31 @@ administrator Command Prompt: each refused with its message, at capture and at A
 (1Password, Bitwarden, KeePass, KeePassXC, Dashlane, Enpass, NordPass, Proton Pass), its window in
 front is refused as `Blocklisted`, which confirms the process name in docs/ARCHITECTURE.md §4.
 
+**Sign in with publik** (module 11, a release build with the app token): a first start shows the
+gate window (420×300, centred) before any other window and the tray offers only Sign in with
+publik and Quit Redpen; Ctrl+Alt+R does nothing yet. **Sign in with publik** opens publik's page in
+a separate "Sign in with publik" window (480×680); a link that would open a new window does
+nothing; signing in closes it at `/embed/done` and Redpen starts (the welcome window on the first
+start, the full tray menu, the shortcut). Closing the sign-in window without signing in returns to
+**Sign in with publik**. With the network unplugged, "publik is not reachable. Check your
+connection." and **Retry**, and nothing else lets you past; plugged in again, Retry passes. Closing
+the gate window leaves the tray with Sign in with publik, which shows it again. A second start
+passes the gate without signing in again. Settings → Providers → **Sign out of publik** closes
+Redpen's windows, lets go of the shortcut and shows the gate.
+
+**Usage counting** (module 11): started with `PUBLIK_TELEMETRY_DEBUG=1` from a terminal, signing
+in prints `publik-telemetry: app_opened -> <status>` once; with `DO_NOT_TRACK=1`, or after
+Settings → Privacy → "Count my use for publik" is turned off, nothing is printed, and with
+`DO_NOT_TRACK=1` the switch shows off, disabled, with the environment note. The publik folder holds
+`telemetry.json` with a lower-case `install_id`, and `consent.json` with `"usage": false` after the
+switch was turned off.
+
 **Popup**: findings and fixes; each action; diff colours in light and dark mode; keyboard only
-(1–7, Enter, Esc, Ctrl+Shift+C); positioning on a second monitor and at screen edges; consent view;
-first-run card at $0.00; 402 with one link; offline message.
+(1–7, Enter, Esc, Ctrl+Shift+C); positioning on a second monitor and at screen edges; consent view
+(Continue with publik API runs the action at once, no first-run card); a 402 with a plan page shows
+the why and the features, **Get a plan** opens the plan page in the sign-in window and Try again
+follows when it closes; a 402 without one shows one link; no amount of money anywhere, the footer
+shows the use line; offline message.
 
 **Settings**: hotkey conflicts; AltGr rejection on a Polish layout; own key Test; Ollama detection;
 blocklist picker; Clear now; sent log shows the redacted text that was sent.
@@ -207,8 +229,9 @@ the action again; a French paragraph shows the English-only sentence. On Linux X
 
 **Plagiarism check** (module 09): a paragraph copied from a Wikipedia article is found, with that
 article as a source; an original paragraph shows nothing found; Copy citation in each style pastes
-the expected text; Open opens the browser; the footer shows the searches and the charge; with only
-Local chosen the check explains what it needs and the sent log stays empty.
+the expected text; Open opens the browser; the footer shows the searches and the use line, and no
+amount of money; with only Local chosen the check explains what it needs and the sent log stays
+empty.
 
 **Formats not preserved on the clipboard** (named in the HANDBOOK): bitmaps in their
 drawing-object form (made again from the DIB), metafiles, enhanced metafiles, palettes,

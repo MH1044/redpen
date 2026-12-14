@@ -5,18 +5,29 @@
 //!
 //! The status never holds the key (invariant 6): it is built from response headers and bodies
 //! only, and `status.json` is the [`PublikStatus`] as it is. Writing it never fails the user's
-//! action. A 402 sets `needs_credit` and keeps the response's one link for
-//! `open_account_link("top_up")`; the next success clears both. A `Disconnected` error sets
-//! `disconnected`; the next success clears it.
+//! action. A 402 sets `needs_credit` and keeps, in memory only, what it offered
+//! ([`CreditOffer`]: its one link for `open_account_link("top_up")`, and the plan page for
+//! `open_account_link("plan")`, used at most 30 minutes after it arrived, module 11); the next
+//! success clears both. A `Disconnected` error sets `disconnected`; the next success clears it.
+//!
+//! What a window receives is [`PublikView`]: the claim state, the flags and the use line, never
+//! an amount of money (module 11, Scope 10). The use line comes from `GET /wallet`'s
+//! `remaining_percent` (kept in tenths) and `prepaid_remaining_percent`.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use redpen_core::clock::Clock;
 use redpen_core::net::HttpResponse;
 use redpen_core::provider::{AiError, ClaimState, Feature, ProviderKind, SearchError, StatusSink};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
+
+use crate::publik::use_line;
+
+/// How long a 402's plan address may be used: Publik's plan ticket lasts 30 minutes.
+pub const PLAN_TICKET: Duration = Duration::from_secs(30 * 60);
 
 /// The status file's name in the data directory.
 pub const STATUS_FILE: &str = "status.json";
@@ -58,6 +69,14 @@ pub struct PublikStatus {
     /// publik API disconnected this computer (401, or 403 `install_revoked`).
     pub disconnected: bool,
     pub updated_at_ms: i64,
+    /// `GET /wallet`'s `remaining_percent` (one decimal) in tenths of a percent; `None` without
+    /// a plan (module 11).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remaining_tenths: Option<u32>,
+    /// `GET /wallet`'s `prepaid_remaining_percent`, a whole number; `None` without prepaid
+    /// money.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prepaid_remaining_percent: Option<u32>,
 }
 
 impl PublikStatus {
@@ -76,7 +95,14 @@ impl PublikStatus {
             needs_credit: false,
             disconnected: false,
             updated_at_ms: now_ms,
+            remaining_tenths: None,
+            prepaid_remaining_percent: None,
         }
+    }
+
+    /// The use line of this status ([`use_line`]).
+    pub fn use_line(&self) -> Option<String> {
+        use_line(self.remaining_tenths, self.prepaid_remaining_percent)
     }
 
     /// Reads every status header present (names compared without regard to case) into the
@@ -145,6 +171,177 @@ impl PublikStatus {
         if let Some(v) = wallet.get("week_resets_at").and_then(Value::as_str) {
             self.week_resets_at = Some(v.to_string());
         }
+        // The shares (/developers): null without a plan or prepaid money. `remaining_percent`
+        // is 100 minus `used_percent`, so the second stands in when only it is there.
+        self.remaining_tenths = wallet
+            .get("remaining_percent")
+            .and_then(percent_tenths)
+            .or_else(|| {
+                wallet
+                    .get("used_percent")
+                    .and_then(percent_tenths)
+                    .map(|used| 1000 - used)
+            });
+        self.prepaid_remaining_percent = wallet
+            .get("prepaid_remaining_percent")
+            .and_then(percent_tenths)
+            .map(|tenths| tenths / 10);
+    }
+}
+
+/// A share as publik writes it (`82.3`, `"82.3"`, `40`), in tenths of a percent, rounded down
+/// and kept between 0 and 1000; `None` for `null` or anything that is not a number. Read from the
+/// number's digits, so no floating point enters.
+pub fn percent_tenths(v: &Value) -> Option<u32> {
+    let text = match v {
+        Value::Number(n) => n.to_string(),
+        Value::String(s) => s.trim().to_string(),
+        _ => return None,
+    };
+    if let Some(negative) = text.strip_prefix('-') {
+        return is_number(negative).then_some(0);
+    }
+    let digits = text.strip_prefix('+').unwrap_or(&text);
+    let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
+    let whole_ok = !whole.is_empty() && whole.bytes().all(|b| b.is_ascii_digit());
+    let fraction_ok = fraction.bytes().all(|b| b.is_ascii_digit());
+    if !whole_ok || !fraction_ok {
+        return None;
+    }
+    let whole: u64 = whole.parse().ok()?;
+    let tenth = fraction.bytes().next().map_or(0, |b| u64::from(b - b'0'));
+    Some(u32::try_from((whole * 10 + tenth).min(1000)).unwrap_or(1000))
+}
+
+fn is_number(s: &str) -> bool {
+    let (whole, fraction) = s.split_once('.').unwrap_or((s, ""));
+    !whole.is_empty()
+        && whole.bytes().all(|b| b.is_ascii_digit())
+        && fraction.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// What a window knows about publik API: the claim state, the flags and the use line. No key and
+/// no amount of money (module 11, Scope 10).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PublikView {
+    /// Always `publik`.
+    pub provider: String,
+    pub claim_state: ClaimState,
+    pub needs_credit: bool,
+    pub disconnected: bool,
+    /// "82% of your plan left · 40% prepaid left", or none.
+    pub use_line: Option<String>,
+    pub updated_at_ms: i64,
+}
+
+impl From<&PublikStatus> for PublikView {
+    fn from(s: &PublikStatus) -> Self {
+        Self {
+            provider: s.provider.clone(),
+            claim_state: s.claim_state,
+            needs_credit: s.needs_credit,
+            disconnected: s.disconnected,
+            use_line: s.use_line(),
+            updated_at_ms: s.updated_at_ms,
+        }
+    }
+}
+
+/// What the last 402 offered, kept in memory only: a plan address is never written to disk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CreditOffer {
+    pub message: String,
+    pub top_up_url: Option<String>,
+    pub plan_embed_url: Option<String>,
+    pub embed_url: Option<String>,
+    pub why: Option<String>,
+    pub features: Vec<String>,
+    /// When the 402 arrived.
+    pub at_ms: i64,
+}
+
+impl CreditOffer {
+    /// The offer of a chat 402, if `e` is one.
+    pub fn from_ai(e: &AiError, at_ms: i64) -> Option<Self> {
+        match e {
+            AiError::NeedsCredit {
+                message,
+                top_up_url,
+                plan_embed_url,
+                embed_url,
+                why,
+                features,
+            } => Some(Self {
+                message: message.clone(),
+                top_up_url: top_up_url.clone(),
+                plan_embed_url: plan_embed_url.clone(),
+                embed_url: embed_url.clone(),
+                why: why.clone(),
+                features: features.clone(),
+                at_ms,
+            }),
+            _ => None,
+        }
+    }
+
+    /// The offer of a search 402, if `e` is one.
+    pub fn from_search(e: &SearchError, at_ms: i64) -> Option<Self> {
+        match e {
+            SearchError::NeedsCredit {
+                message,
+                top_up_url,
+                plan_embed_url,
+                embed_url,
+                why,
+                features,
+            } => Some(Self {
+                message: message.clone(),
+                top_up_url: top_up_url.clone(),
+                plan_embed_url: plan_embed_url.clone(),
+                embed_url: embed_url.clone(),
+                why: why.clone(),
+                features: features.clone(),
+                at_ms,
+            }),
+            _ => None,
+        }
+    }
+
+    /// The plan page to show at `now_ms`: `plan_embed_url`, else `embed_url`, while the 402 is
+    /// at most [`PLAN_TICKET`] old.
+    pub fn plan_address(&self, now_ms: i64) -> Option<String> {
+        let ticket = i64::try_from(PLAN_TICKET.as_millis()).unwrap_or(i64::MAX);
+        let fresh = now_ms.saturating_sub(self.at_ms) <= ticket;
+        fresh
+            .then(|| {
+                self.plan_embed_url
+                    .clone()
+                    .or_else(|| self.embed_url.clone())
+            })
+            .flatten()
+    }
+
+    /// The offer as the 402's error carried it: `{"kind": "NeedsCredit", "message",
+    /// "top_up_url"}`, with `plan_embed_url`, `embed_url`, `why` and `features` when present.
+    pub fn to_json(&self) -> Value {
+        let mut v = json!({
+            "kind": "NeedsCredit",
+            "message": self.message,
+            "top_up_url": self.top_up_url,
+        });
+        if let Some(url) = &self.plan_embed_url {
+            v["plan_embed_url"] = json!(url);
+        }
+        if let Some(url) = &self.embed_url {
+            v["embed_url"] = json!(url);
+        }
+        if let Some(why) = &self.why {
+            v["why"] = json!(why);
+        }
+        if !self.features.is_empty() {
+            v["features"] = json!(self.features);
+        }
+        v
     }
 }
 
@@ -194,13 +391,13 @@ fn json_micros(v: &Value) -> Option<i64> {
 /// Called with the new status (or `None` once it is cleared) whenever it changes.
 pub type StatusListener = Box<dyn Fn(Option<&PublikStatus>) + Send + Sync>;
 
-/// The status in memory and in `status.json`, the pending 402 link, and who to tell when they
-/// change. Share it behind an `Arc`.
+/// The status in memory and in `status.json`, the pending 402's offer (memory only), and who to
+/// tell when they change. Share it behind an `Arc`.
 pub struct StatusStore {
     path: PathBuf,
     clock: Arc<dyn Clock>,
     current: Mutex<Option<PublikStatus>>,
-    top_up: Mutex<Option<String>>,
+    credit: Mutex<Option<CreditOffer>>,
     listeners: Mutex<Vec<StatusListener>>,
 }
 
@@ -219,7 +416,7 @@ impl StatusStore {
             path: data_dir.join(STATUS_FILE),
             clock,
             current: Mutex::new(None),
-            top_up: Mutex::new(None),
+            credit: Mutex::new(None),
             listeners: Mutex::new(Vec::new()),
         }
     }
@@ -249,7 +446,27 @@ impl StatusStore {
 
     /// The link of the last 402 not yet followed by a success.
     pub fn pending_top_up(&self) -> Option<String> {
-        lock(&self.top_up).clone()
+        lock(&self.credit)
+            .as_ref()
+            .and_then(|c| c.top_up_url.clone())
+    }
+
+    /// What the last 402 not yet followed by a success offered.
+    pub fn credit(&self) -> Option<CreditOffer> {
+        lock(&self.credit).clone()
+    }
+
+    /// That offer as the 402's error carried it, for the windows that show the plan offer.
+    pub fn credit_json(&self) -> Option<Value> {
+        lock(&self.credit).as_ref().map(CreditOffer::to_json)
+    }
+
+    /// The last 402's plan page, while it is at most 30 minutes old.
+    pub fn plan_address(&self) -> Option<String> {
+        let now = self.clock.now_ms();
+        lock(&self.credit)
+            .as_ref()
+            .and_then(|c| c.plan_address(now))
     }
 
     /// Calls `listener` on every change from now on.
@@ -264,10 +481,10 @@ impl StatusStore {
         self.saved(Some(&status));
     }
 
-    /// Forgets the status (on Disconnect): removes `status.json` and the pending link.
+    /// Forgets the status (on Sign out): removes `status.json` and the pending offer.
     pub fn clear(&self) {
         *lock(&self.current) = None;
-        *lock(&self.top_up) = None;
+        *lock(&self.credit) = None;
         match std::fs::remove_file(&self.path) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -293,7 +510,7 @@ impl StatusStore {
             charge
         });
         if (200..=299).contains(&code) {
-            *lock(&self.top_up) = None;
+            *lock(&self.credit) = None;
         }
         self.saved(Some(&status));
         charge
@@ -315,26 +532,26 @@ impl StatusStore {
         status
     }
 
-    /// Keeps what a failed chat call means for the status: a 402's link, or a disconnection.
+    /// Keeps what a failed chat call means for the status: a 402's offer, or a disconnection.
     pub fn note_error(&self, e: &AiError) {
-        match e {
-            AiError::NeedsCredit { top_up_url, .. } => self.needs_credit(top_up_url.clone()),
-            AiError::Disconnected => self.disconnected(),
-            _ => {}
+        if let Some(offer) = CreditOffer::from_ai(e, self.clock.now_ms()) {
+            self.needs_credit(offer);
+        } else if matches!(e, AiError::Disconnected) {
+            self.disconnected();
         }
     }
 
     /// As [`StatusStore::note_error`], for a web search.
     pub fn note_search_error(&self, e: &SearchError) {
-        match e {
-            SearchError::NeedsCredit { top_up_url, .. } => self.needs_credit(top_up_url.clone()),
-            SearchError::Disconnected => self.disconnected(),
-            _ => {}
+        if let Some(offer) = CreditOffer::from_search(e, self.clock.now_ms()) {
+            self.needs_credit(offer);
+        } else if matches!(e, SearchError::Disconnected) {
+            self.disconnected();
         }
     }
 
-    fn needs_credit(&self, top_up_url: Option<String>) {
-        *lock(&self.top_up) = top_up_url;
+    fn needs_credit(&self, offer: CreditOffer) {
+        *lock(&self.credit) = Some(offer);
         let (status, _) = self.update(|s| s.needs_credit = true);
         self.saved(Some(&status));
     }
@@ -476,6 +693,8 @@ mod tests {
                 needs_credit: false,
                 disconnected: false,
                 updated_at_ms: NOW,
+                remaining_tenths: None,
+                prepaid_remaining_percent: None,
             }
         );
         // Names are compared without regard to case, and unknown values change nothing.
@@ -509,18 +728,121 @@ mod tests {
     fn a_402_sets_needs_credit_and_a_success_clears_it() {
         let (_dir, s) = store();
         s.on_response(402, &[]);
-        s.note_error(&AiError::NeedsCredit {
-            message: "m".into(),
-            top_up_url: Some("https://publikhq.com/claim/x".into()),
-        });
+        s.note_error(&AiError::needs_credit(
+            "m",
+            Some("https://publikhq.com/claim/x".into()),
+        ));
         assert!(s.current().unwrap().needs_credit);
         assert_eq!(
             s.pending_top_up().as_deref(),
             Some("https://publikhq.com/claim/x")
         );
+        assert_eq!(s.plan_address(), None);
         s.on_response(200, &headers(&[("x-publik-charge-micros", "210")]));
         assert!(!s.current().unwrap().needs_credit);
         assert_eq!(s.pending_top_up(), None);
+        assert_eq!(s.credit_json(), None);
+    }
+
+    fn plan_402() -> AiError {
+        AiError::NeedsCredit {
+            message: "Your plan is used up.".into(),
+            top_up_url: Some("https://publikhq.com/wallet".into()),
+            plan_embed_url: None,
+            embed_url: Some("https://publikhq.com/embed/sign-in/b".into()),
+            why: Some("w".into()),
+            features: vec!["f".into()],
+        }
+    }
+
+    #[test]
+    fn a_plan_address_is_used_for_30_minutes_and_never_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let clock = Arc::new(FakeClock::at(NOW));
+        let s = StatusStore::new(dir.path(), clock.clone());
+        s.note_error(&plan_402());
+        // Without a plan_embed_url the embed_url stands in.
+        assert_eq!(
+            s.plan_address().as_deref(),
+            Some("https://publikhq.com/embed/sign-in/b")
+        );
+        clock.advance(PLAN_TICKET);
+        assert!(s.plan_address().is_some());
+        clock.advance(Duration::from_millis(1));
+        assert_eq!(s.plan_address(), None);
+        // The top-up link stays, and nothing of the offer reaches status.json.
+        assert_eq!(
+            s.pending_top_up().as_deref(),
+            Some("https://publikhq.com/wallet")
+        );
+        let text = std::fs::read_to_string(dir.path().join("status.json")).unwrap();
+        assert!(!text.contains("embed"), "{text}");
+        assert_eq!(
+            s.credit_json().unwrap(),
+            json!({"kind": "NeedsCredit", "message": "Your plan is used up.",
+                   "top_up_url": "https://publikhq.com/wallet",
+                   "embed_url": "https://publikhq.com/embed/sign-in/b",
+                   "why": "w", "features": ["f"]})
+        );
+        // A search 402 keeps its offer the same way.
+        s.note_search_error(&SearchError::needs_credit("s", None));
+        assert_eq!(s.credit().unwrap().message, "s");
+    }
+
+    #[test]
+    fn shares_read_in_tenths_without_floating_point() {
+        for (value, tenths) in [
+            (json!(82.3), Some(823)),
+            (json!("82.3"), Some(823)),
+            (json!(40), Some(400)),
+            (json!(0.29), Some(2)),
+            (json!(99.99), Some(999)),
+            (json!(100), Some(1000)),
+            (json!(250), Some(1000)),
+            (json!(-3.5), Some(0)),
+            (json!(null), None),
+            (json!("lots"), None),
+            (json!(true), None),
+        ] {
+            assert_eq!(percent_tenths(&value), tenths, "{value}");
+        }
+    }
+
+    #[test]
+    fn the_wallet_gives_the_use_line_and_the_view_has_no_money() {
+        let (_dir, s) = store();
+        let resp = HttpResponse {
+            status: 200,
+            headers: headers(&[("x-publik-balance", "14584000")]),
+            body: serde_json::to_vec(&json!({"balance_micros": 14584000,
+                "claim_state": "claimed", "used_percent": 17.7, "remaining_percent": 82.3,
+                "prepaid_remaining_percent": 40}))
+            .unwrap(),
+        };
+        let status = s.on_wallet(&resp);
+        assert_eq!(status.remaining_tenths, Some(823));
+        assert_eq!(status.prepaid_remaining_percent, Some(40));
+        assert_eq!(
+            status.use_line().as_deref(),
+            Some("82% of your plan left · 40% prepaid left")
+        );
+        let view = serde_json::to_value(PublikView::from(&status)).unwrap();
+        assert_eq!(view["use_line"], "82% of your plan left · 40% prepaid left");
+        assert!(!view.to_string().contains("14584000"), "{view}");
+        assert!(!view.to_string().contains('$'), "{view}");
+        // Only used_percent: 100 minus it. Neither: no line.
+        let used = HttpResponse {
+            status: 200,
+            headers: Vec::new(),
+            body: br#"{"used_percent": 17.7, "remaining_percent": null}"#.to_vec(),
+        };
+        assert_eq!(s.on_wallet(&used).remaining_tenths, Some(823));
+        let none = HttpResponse {
+            status: 200,
+            headers: Vec::new(),
+            body: br#"{"remaining_percent": null, "prepaid_remaining_percent": null}"#.to_vec(),
+        };
+        assert_eq!(s.on_wallet(&none).use_line(), None);
     }
 
     #[test]

@@ -728,8 +728,11 @@ fn t15_welcome_opens_on_the_first_launch_only() {
     assert!(!api::shows_welcome(&next_launch));
 }
 
-// Bullet 15 and invariant 1: a first launch (no provider chosen, no credential) makes no request;
-// the consent view waits for the first AI action.
+// Bullet 15 and invariant 1, in a build without an app token: a first launch (no provider chosen,
+// no credential) makes no request; the consent view waits for the first AI action. A build with
+// an app token opens with Sign in with publik instead (ADR-0011): its first launch sends the
+// gate's requests and one `app_opened`, and no text, which module 11's
+// `i1_i2_a_first_launch_with_a_token_sends_the_gate_and_one_app_opened_only` covers.
 #[tokio::test]
 async fn t15_a_first_launch_sends_nothing() {
     let config = temp();

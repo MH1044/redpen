@@ -5,7 +5,9 @@
 Redpen lets you fix or rewrite your writing in any app on Windows and Linux: select text and press a
 hotkey for instant local grammar checks, AI rewrites on request, and a plagiarism check with
 citations. It replaces Grammarly and QuillBot for checking and rewriting, without sending what you
-type unless you ask.
+type unless you ask. Like every app on Publik, a release opens with **Sign in with publik** and
+counts its use for Publik, with no text in either (ADR-0011); the grammar check stays free and runs
+on this computer.
 
 ## 2. Why this exists
 
@@ -56,7 +58,8 @@ copy is attempted and the popup shows the refusal message (docs/ARCHITECTURE.md 
 
 **F2 Local checks** (modules 01, 06). Given a captured text, the popup lists Harper's findings
 with category (Spelling, Grammar, Punctuation, Style), message and one-click fixes, with no
-provider set up and offline. Applying a fix re-checks the text. Dialect (British, American,
+provider set up and offline once Redpen has started (a release signs in with publik at start,
+module 11). Applying a fix re-checks the text. Dialect (British, American,
 Australian, Canadian, Indian) and categories are set in Settings. Applying every suggestion twice gives the
 same text as applying them once.
 
@@ -70,17 +73,24 @@ words for a rewrite (this selection has 1,812)."
 selection in the original window; Copy puts the result on the clipboard; Undo after Accept sends one
 Ctrl+Z to that window, or, if it is gone, puts the original on the clipboard and says so; Another
 version, after a success, asks for a different rewrite (not for Fix grammar) and the footer shows the
-last call's cost on Publik; Try again appears only after an error and never replays an answer that
-failed validation.
+tier and, on Publik, how much of the plan is left (never an amount of money, module 11); Try again
+appears only after an error and never replays an answer that failed validation.
 
-**F5 Three providers** (modules 02, 03, 06). Settings → Providers shows publik API (balance and
-account button), Your own key (base URL, key, chat model, Test), and Local (Ollama state and
-model). Given Local is chosen, no request leaves localhost.
+**F5 Three providers** (modules 02, 03, 06, 11). Settings → Providers shows publik API (the use
+line, the account button and Sign out of publik), Your own key (base URL, key, chat model, Test),
+and Local (Ollama state and model). Given Local is chosen, no AI request leaves localhost.
 
-**F6 publik API setup** (modules 03, 06). The consent screen appears on the first AI action, never
-at launch, with the strings of docs/PUBLIK-INTEGRATION.md §4. At $0.00 the pending action is not
-sent and the first-run card offers linking, own key and local model equally. A 402 shows the
-message and exactly one link. The tray shows the balance line.
+**F6 Sign in with publik and publik API** (modules 03, 06, 11). A release opens with Sign in with
+publik before any window of its own: Redpen sets this computer up with publik, reads its wallet,
+and shows publik's sign-in page in its own window until the person has signed in; when publik
+cannot be reached it says so with Retry, and nothing else lets the person past. After that it
+counts its use for publik (`app_opened` at start, `active_session` every 30 minutes, no text),
+which Settings → Privacy can turn off. The consent screen still appears on the first AI action,
+never at launch, with the strings of docs/PUBLIK-INTEGRATION.md §4 and publik API first; Continue
+runs the action at once. A 402 shows publik's message and, when publik sent a plan page, why
+credit may be needed, **Get a plan** (inside Redpen) and **Use my own key**; otherwise exactly one
+link. Use shows as a share of the plan ("82% of your plan left"), never as an amount of money; the
+tray shows that line.
 
 **F7 Safety** (modules 05 and 07). Password fields, secure input, blocklisted apps (password managers
 by default) and elevated windows are refused before capture and before insertion.
@@ -111,8 +121,7 @@ turned off, and Pause Redpen in the tray.
 
 **F14 Plagiarism check** (module 09). Given a selection of 40 to 1,500 words, when the user presses
 Plagiarism check (key 7), then Redpen searches at most eight short quoted phrases spread across the
-text, through publik API web search (one cent a search, at most $0.08 a check) or the user's own
-Brave Search API key, and shows which sentences were found on the web or have similar text, with
+text, through publik API web search or the user's own Brave Search API key, and shows which sentences were found on the web or have similar text, with
 each source's title, site and date, Open, Copy link and Copy citation (APA 7, MLA 9 or Chicago).
 Phrases never include an email, phone number, IBAN or long number; result pages are never opened by
 Redpen; a local model cannot search, so a local-only setup says what the check needs and sends
@@ -120,13 +129,22 @@ nothing.
 
 ## 5. Screens and flows
 
-**Welcome** (first launch only). Purpose: explain in three sentences and show the hotkey. Text:
+**Sign in with publik** (every start of a release, module 11). A small window before any other:
+"Connecting to publik…", then, until the person has signed in, "Redpen opens once you sign in with
+publik. The grammar check stays free and runs on this computer." with **Sign in with publik**
+(publik's page in a separate Redpen window) and **Quit Redpen**; "publik is not reachable. Check
+your connection." with **Retry**. While signed out the tray offers only Sign in with publik and Quit
+Redpen. A build without an app token has no sign-in.
+
+**Welcome** (first launch only, after signing in). Purpose: explain in three sentences and show the
+hotkey. Text:
 "Redpen checks your writing on this computer. Nothing you type leaves it until you ask for a rewrite, or
 for a check that needs the internet. Password fields and apps you block are never read." Then the hotkey (Ctrl+Alt+R) and
 **Close**. No consent here. States: none beyond this.
 
-**Tray menu.** Open Settings; the balance line when Publik is set up (disabled item); Pause Redpen
-(hotkeys off, icon greyed); Quit.
+**Tray menu.** Open Settings; the use line when Publik is set up ("82% of your plan left", a
+disabled item); Pause Redpen (hotkeys off, icon greyed); Quit. While signed out: Sign in with
+publik, Quit Redpen.
 
 **Popup** (near the caret, else the cursor; focused; Esc closes).
 - Check view: the text (read-only, 12 lines then scroll) with findings underlined; the findings
@@ -134,33 +152,38 @@ for a check that needs the internet. Password fields and apps you block are neve
   Accept (Enter), Copy, Close. Empty: "No
   issues found." Loading: none (checks are instant).
 - Result view: the diff (deletions struck through, insertions highlighted), warnings above it,
-  Accept, Copy, Another version, Back; footer with provider line and cost. Loading: "Rewriting… (publik-
-  balanced)" with Cancel (which stops waiting; the call is not retried).
+  Accept, Copy, Another version, Back; footer with provider line and, on Publik, the use line.
+  Loading: "Rewriting… (publik-balanced)" with Cancel (which stops waiting; the call is not
+  retried).
 - Plagiarism view (module 09): the text with checked sentences marked, the summary line, the
   sources of the selected sentence with Open, Copy link and Copy citation, the footer "Searched with
-  publik API · 8 searches · $0.08". Loading: "Searching 3 of 8… (publik API)" with Cancel.
-- Consent view and first-run card: docs/PUBLIK-INTEGRATION.md §4.
-- Error view: the message, one link or button, and the findings still usable. Offline: "No
-  connection. Rewrites need a connection or a local model; checking still works."
+  publik API · 8 searches · 82% of your plan left". Loading: "Searching 3 of 8… (publik API)" with
+  Cancel.
+- Consent view: docs/PUBLIK-INTEGRATION.md §4.
+- Error view: the message, its way out (one link or button; for a 402 with a plan page, Get a plan
+  and Use my own key), and the findings still usable. Offline: "No connection. Rewrites need a
+  connection or a local model; checking still works."
 
 **Settings** (a normal window, tabs).
 - General: the check hotkey (press to record; conflicts shown inline), dialect, check categories,
   default rewrite style (module 08), start with the OS, update check.
-- Providers: AI provider choice; publik API (balance line, "This month: $0.41 across 312 actions",
-  **Sign in with publik** or **Add a plan or pack** button, Disconnect, Rewrite quality Standard
-  or Best); Your own key; Local; and, from module 09, Web search (for plagiarism checks): publik
-  API or "Brave Search API key (for plagiarism checking)" with Test.
+- Providers: AI provider choice; publik API (the use line, "This month: 312 actions", **Sign in with
+  publik** or **Add a plan or pack** button, **Sign out of publik**, Rewrite quality Standard or
+  Best, and after a 402 its plan offer); Your own key; Local; and, from module 09, Web search (for
+  plagiarism checks): publik API or "Brave Search API key (for plagiarism checking)" with Test.
   Loading: "Checking…". Error: the provider's message. Offline: "Can't reach publik API right now."
 - Privacy: redaction, blocklist (add by picking a running app), remember AI answers (7 days or Off),
-  Clear now, the sent log (toggle, list, Clear).
+  Clear now, the sent log (toggle, list, Clear), and in a release "Count my use for publik" (module
+  11).
 - Dictionary (module 08): the words, add, remove, import and export.
 - About: version, licence, third-party licences.
 
-**First-run flow.** (1) Install and launch: tray icon and Welcome. (2) Select text anywhere, press
-Ctrl+Alt+R: findings, no setup. (3) Press Clearer: the consent view. (4a) publik API: the computer
-is set up; at $0.00 the first-run card; **Sign in with publik** opens the browser; back in the
-popup, Try again gives the result. (4b) Own key: Settings → Providers opens; save and Test; Try again. (4c) Local: Settings
-shows whether Ollama runs and which model it picked; Try again.
+**First-run flow.** (1) Install and launch: Sign in with publik; sign in (or create a publik
+account) in publik's window; then the tray icon and Welcome. (2) Select text anywhere, press
+Ctrl+Alt+R: findings, no further setup. (3) Press Clearer: the consent view. (4a) publik API: the
+result; if publik needs a plan first, its 402 offers **Get a plan**, then Try again. (4b) Own key:
+Settings → Providers opens; save and Test; Try again. (4c) Local: Settings shows whether Ollama
+runs and which model it picked; Try again.
 
 ## 6. Non-goals
 
@@ -174,7 +197,7 @@ shows whether Ollama runs and which model it picked; Try again.
 
 | Measure | Target | How it is checked |
 |---|---|---|
-| Time to first useful result | a check within 60 s of first launch, no account, key or download | manual checklist |
+| Time to first useful result | a check within 60 s of signing in with publik, no key or download (module 11) | manual checklist |
 | Popup latency | ≤ 300 ms p95 from hotkey to findings for 300 words | Windows integration test (module 05/06) |
 | Check speed | ≤ 150 ms for a new 1,000-word text of ordinary prose, release build | `scripts/gates check-speed` (module 01) |
 | Capture success | 10 of 10 apps in the manual checklist | manual checklist per release |
@@ -182,7 +205,7 @@ shows whether Ollama runs and which model it picked; Try again.
 | Fix grammar restraint | median edit ratio ≤ 0.15 on the corpus; guard warnings on ≤ 5% of correct fixes | `scripts/gates eval-rewrite` (module 04); thresholds confirmed on the first run |
 | Language keeping | ≥ 98% on the multilingual corpus | same gate |
 | Cost per active user | about $0.28 a month for a typical user, about $1.06 for a heavy one, plus $0.08 per plagiarism check | `usage_daily` in the maintainer's own use after modules 06 and 09 |
-| Privacy | zero requests in a check-only session; a plagiarism check sends only its phrases | tests R1 and R14 |
+| Privacy | zero requests in a check-only session; at start only the sign-in and usage requests, with no text; a plagiarism check sends only its phrases | tests R1, R12 and R14 |
 
 ## 8. Later
 

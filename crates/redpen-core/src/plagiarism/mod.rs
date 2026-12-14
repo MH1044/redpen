@@ -42,8 +42,9 @@ pub const RESULTS_PER_SEARCH: u8 = 5;
 /// The fewest words a sentence needs to be searched.
 pub const MIN_SENTENCE_WORDS: usize = 8;
 
-/// The button's tooltip.
-pub const BUTTON_TOOLTIP: &str = "Up to 8 searches · up to $0.08 with publik API";
+/// The button's tooltip. It names no amount of money (docs/modules/11-publik-sign-in-and-usage.md,
+/// Scope 10).
+pub const BUTTON_TOOLTIP: &str = "Up to 8 searches with publik API";
 
 /// What the check says when neither way of searching is set up and the consent was cancelled.
 /// Nothing is sent.
@@ -55,7 +56,7 @@ pub const SEARCH_CONSENT_TITLE: &str = "Choose how Redpen searches the web";
 /// The search consent's data-path sentence: exactly what a check sends.
 pub const SEARCH_DATA_PATH: &str = "A plagiarism check sends up to eight short phrases from the text you selected, each at most twelve words, to a web search, and nothing else. It runs only when you press Plagiarism check.";
 /// The search consent's cost line, once publik API is set up on this computer.
-pub const SEARCH_COST_LINE: &str = "publik API charges one cent a search, at most $0.08 a check.";
+pub const SEARCH_COST_LINE: &str = "Each search uses some of your publik plan, at most 8 a check.";
 
 /// What the search consent shows: with no publik credential yet, publik's disclosure; with one,
 /// the cost line.
@@ -353,7 +354,7 @@ mod tests {
         assert_eq!(later.disclosure, None);
         assert_eq!(
             later.cost_line.as_deref(),
-            Some("publik API charges one cent a search, at most $0.08 a check.")
+            Some("Each search uses some of your publik plan, at most 8 a check.")
         );
     }
 

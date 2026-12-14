@@ -1,0 +1,6 @@
+{
+  "about": "POST /api/v1/telemetry, 204: the event was accepted, or dropped by a limit, which reads the same (skills/telemetry.md §3). The answer has no body. Redpen ignores every answer (the spec, Scope 5).",
+  "status": 204,
+  "headers": {},
+  "body": null
+}

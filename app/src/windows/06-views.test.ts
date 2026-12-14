@@ -9,9 +9,10 @@
 // An argument is read by its snake_case name or its camelCase form, at the top level or one
 // object down, so the tests do not fix how `app/src/ipc.ts` packs a command's arguments.
 //
-// Expected strings: docs/PUBLIK-INTEGRATION.md §4 (consent view, first-run card) and §9 (errors,
-// the footer), docs/modules/02-provider-layer.md and 03-publik.md (error messages, DISCLOSURE,
-// balance_line), docs/PRODUCT.md §5 (Welcome, the popup, Settings), the spec's Messages and
+// Expected strings: docs/PUBLIK-INTEGRATION.md §4 (consent view) and §9 (errors, the footer),
+// docs/modules/02-provider-layer.md and 03-publik.md (error messages, DISCLOSURE), module 11
+// (no first-run card, the use line instead of the balance line, no amount of money from publik),
+// docs/PRODUCT.md §5 (Welcome, the popup, Settings), the spec's Messages and
 // Design notes (the read-only settings banner, the wallet read when Settings opens), and the
 // hand-written publik answers of tests/cases/03-publik/*.fake.json. The session is module 01's
 // reference finding for corpus sentence c01. None of them was taken from Redpen's own output
@@ -115,7 +116,8 @@ const CONTINUE = 'Continue with publik API'
 const OWN_KEY = 'Use my own key'
 const LOCAL = 'Use a local model'
 
-// The first-run card (§4) at $0.00 while anonymous, from tests/cases/03-publik/installs-201.fake.json.
+// What Continue with publik API answered while module 03's first-run card stood, from
+// tests/cases/03-publik/installs-201.fake.json; module 11 removed the card, so none of it shows.
 const ZERO_LINE = '$0.00 · link this computer for $0.05 of free use'
 const COST_SENTENCE =
   "A typical rewrite costs less than one cent, paid from this computer's publik balance."
@@ -124,6 +126,8 @@ const SIGN_IN = 'Sign in with publik'
 const KEEP_WORKING =
   'Your checks keep working. When you have linked this computer, press Try again.'
 const TRY_AGAIN = 'Try again'
+/** publik use as a share (module 11, Scope 10). */
+const USE_LINE = '82% of your plan left'
 
 // Errors (§9, modules 02 and 03).
 const MSG_402 =
@@ -245,12 +249,15 @@ function publikStatus(balance: number, claimState: 'anonymous' | 'claimed') {
 }
 
 /** No AI provider chosen yet: a fresh install. */
-const NO_PROVIDER = { chat: null, publik: null, balance_line: null }
-/** publik API set up, $3.12, linked (docs/PUBLIK-INTEGRATION.md §9). */
+const NO_PROVIDER = { chat: null, publik: null, use_line: null }
+/**
+ * publik API set up, linked, with 82% of the plan left. The status still carries a balance, which
+ * no window may show (module 11).
+ */
 const ON_PUBLIK = {
   chat: 'publik',
   publik: publikStatus(3_120_000, 'claimed'),
-  balance_line: '$3.12 of publik balance',
+  use_line: USE_LINE,
 }
 
 const CONSENT_INFO = {
@@ -260,7 +267,10 @@ const CONSENT_INFO = {
   disclosure_version: 1,
 }
 
-/** `/installs` at $0.00 (installs-201.fake.json): the pending action is not sent. */
+/**
+ * `/installs` at $0.00 (installs-201.fake.json), as module 03 answered Continue. Module 11 sends the
+ * pending action all the same, and the window shows none of these fields.
+ */
 const AT_ZERO = {
   status: publikStatus(0, 'anonymous'),
   run_pending: false,
@@ -382,16 +392,11 @@ function noButton(name: string | RegExp) {
   expect(screen.queryByRole('button', { name })).toBeNull()
 }
 
-/** A button, or a link styled as one. */
-function control(name: string | RegExp): HTMLElement {
-  return screen.queryByRole('button', { name }) ?? screen.getByRole('link', { name })
-}
-
 function links(): HTMLAnchorElement[] {
   return Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href]'))
 }
 
-/** publik API chosen, set up and linked, at $3.12. */
+/** publik API chosen, set up and linked, with 82% of the plan left. */
 function onPublik() {
   answer('provider_status', reply(ON_PUBLIK))
   answer('publik_refresh', reply(ON_PUBLIK.publik))
@@ -629,20 +634,22 @@ describe('the result view', () => {
     expect(rewriteOf(callsTo('rewrite')[1])).toEqual(rewriteOf(callsTo('rewrite')[0]))
   })
 
-  it('s: the footer on publik API is "<tier> · <cost> · <balance line>"', async () => {
+  // As module 11 changed it (Scope 10): no cost and no balance, the use line instead.
+  it('s: the footer on publik API is "<tier> · <use line>"', async () => {
     onPublik()
     answer('rewrite', reply(CLEARER))
     await openPopup()
     await press(/Clearer/)
     await act(async () => fake.send('status://publik', publikStatus(3_120_000, 'claimed')))
-    await seeText('publik-balanced · $0.0021 · $3.12 of publik balance')
+    await seeText(`publik-balanced · ${USE_LINE}`)
+    expect(pageText()).not.toContain('$')
   })
 
   it.each([
     ['own_key', 'Your own key · example-chat'],
     ['local', 'Local · qwen2.5:14b'],
   ])('s: the footer on %s is the provider line alone', async (chat, line) => {
-    answer('provider_status', reply({ chat, publik: null, balance_line: null }))
+    answer('provider_status', reply({ chat, publik: null, use_line: null }))
     answer('rewrite', reply({ ...CLEARER, provider_line: line, charge_micros: null }))
     await openPopup()
     await press(/Clearer/)
@@ -653,7 +660,7 @@ describe('the result view', () => {
 })
 
 // ---------------------------------------------------------------------------------------------
-// Bullets 5 and 6: the consent view and the first-run card in the popup.
+// Bullets 5 and 6: the consent view in the popup (module 11 removed the first-run card).
 
 describe('consent in the popup', () => {
   it.each([
@@ -684,45 +691,24 @@ describe('consent in the popup', () => {
     expect(callsTo('publik_connect')).toEqual([])
   })
 
-  it('t06: at $0.00 the first-run card offers linking, own key and local, with the findings kept', async () => {
-    await popupConsent()
-    fireEvent.click(button(CONTINUE))
-    await seeText(COST_SENTENCE)
-
-    const text = pageText()
-    expect(text).toContain(ZERO_LINE)
-    expect(text).toContain(KEEP_WORKING)
-    expect(text).toContain(FINDING_MESSAGE)
-    expect(control(SIGN_IN)).toBeInTheDocument()
-    expect(button(TRY_AGAIN)).toBeInTheDocument()
-    expect(button(OWN_KEY)).toBeInTheDocument()
-    expect(button(LOCAL)).toBeInTheDocument()
-    expect(callsTo('publik_connect').length).toBe(1)
-    expect(callsTo('rewrite').length).toBe(1)
-  })
-
-  it('t06: Sign in with publik opens the claim link by its kind, never by a URL', async () => {
-    await popupConsent()
-    fireEvent.click(button(CONTINUE))
-    await seeText(COST_SENTENCE)
-    fireEvent.click(control(SIGN_IN))
-    await waitFor(() => expect(callsTo('open_account_link').length).toBe(1))
-    expect(arg(callsTo('open_account_link')[0], 'kind')).toBe('claim')
-    expect(JSON.stringify(vi.mocked(invoke).mock.calls)).not.toContain('https://')
-  })
-
-  it('t04: Try again on the first-run card sends the pending action', async () => {
+  // As module 11 changed bullets 4 and 6 (Scope 8): even at $0.00 the pending action is sent
+  // at once after Continue, with no first-run card, no account link and no amount of money.
+  it('t06: Continue with publik API sends the pending action at once, with no first-run card', async () => {
     await popupConsent()
     answer('rewrite', never)
     fireEvent.click(button(CONTINUE))
-    await seeText(COST_SENTENCE)
-    fireEvent.click(button(TRY_AGAIN))
     await waitFor(() => expect(callsTo('rewrite').length).toBe(2))
     expect(rewriteOf(callsTo('rewrite')[1])).toEqual({
       session_id: SESSION_ID,
       action: 'clearer',
       variant: 0,
     })
+    const text = pageText()
+    for (const gone of [ZERO_LINE, COST_SENTENCE, KEEP_WORKING]) expect(text).not.toContain(gone)
+    expect(screen.queryByRole('button', { name: SIGN_IN })).toBeNull()
+    expect(callsTo('publik_connect').length).toBe(1)
+    expect(callsTo('open_account_link')).toEqual([])
+    expect(JSON.stringify(vi.mocked(invoke).mock.calls)).not.toContain(CLAIM_URL)
   })
 })
 
@@ -733,7 +719,7 @@ describe('the error card', () => {
   it('t07: a 402 shows its message, exactly one link (the top-up link) and the way out', async () => {
     answer(
       'provider_status',
-      reply({ chat: 'publik', publik: publikStatus(0, 'anonymous'), balance_line: ZERO_LINE }),
+      reply({ chat: 'publik', publik: publikStatus(0, 'anonymous'), use_line: null }),
     )
     answer('rewrite', refuse(NEEDS_CREDIT))
     await openPopup()
@@ -824,20 +810,21 @@ describe('Settings', () => {
     expect(callsTo('publik_connect')).toEqual([])
   })
 
-  it('t18: after publik_connect at $0.00 Settings shows the first-run card without Try again', async () => {
+  // As module 11 changed it (Scope 8): no first-run card, publik API's own section at once.
+  it('t18: after publik_connect at $0.00 Settings shows publik API, with no card and no Try again', async () => {
     await settingsConsent()
     fireEvent.click(button(CONTINUE))
-    await seeText(COST_SENTENCE)
-    expect(pageText()).toContain(ZERO_LINE)
-    expect(control(SIGN_IN)).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: OWN_KEY }).length).toBeGreaterThan(0)
-    expect(screen.getAllByRole('button', { name: LOCAL }).length).toBeGreaterThan(0)
+    await screen.findByRole('button', { name: 'Sign out of publik' })
+    for (const gone of [ZERO_LINE, COST_SENTENCE, KEEP_WORKING]) {
+      expect(pageText()).not.toContain(gone)
+    }
     noButton(TRY_AGAIN)
     expect(callsTo('publik_connect').length).toBe(1)
     expect(callsTo('rewrite')).toEqual([])
   })
 
-  it('s: Providers shows this month’s use in dollars', async () => {
+  // As module 11 changed it (Scope 10): a count of actions and the use line, never dollars.
+  it('s: Providers shows this month’s use as a count and the use line, with no amount', async () => {
     onPublik()
     answer(
       'settings_get',
@@ -849,8 +836,9 @@ describe('Settings', () => {
       (await screen.findAllByRole('tab', { name: 'Providers' }).catch(() => null))?.[0] ??
       button('Providers')
     fireEvent.click(tab)
-    await seeText('This month: $0.41 across 312 actions')
-    expect(pageText()).toContain('$3.12 of publik balance')
+    await seeText('This month: 312 actions')
+    expect(pageText()).toContain(USE_LINE)
+    expect(pageText()).not.toContain('$')
     expect(pageText()).not.toMatch(/credits?\b/i)
   })
 
@@ -868,7 +856,8 @@ describe('Settings', () => {
 
     await act(async () => answerWallet(ON_PUBLIK.publik))
     await waitFor(() => expect(pageText()).not.toContain(CHECKING))
-    expect(pageText()).toContain('$3.12 of publik balance')
+    expect(pageText()).toContain(USE_LINE)
+    expect(pageText()).not.toContain('$3.12')
     expect(pageText()).not.toContain(PUBLIK_OFFLINE)
   })
 

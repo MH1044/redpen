@@ -109,37 +109,54 @@ fn the_public_names_and_texts() {
 }
 
 #[test]
-fn the_balance_line() {
-    use ClaimState::*;
+fn the_use_line_is_a_share_never_money() {
     assert_eq!(
-        balance_line(3_120_000, Anonymous),
-        "$3.12 of publik balance"
+        use_line(Some(823), None).as_deref(),
+        Some("82% of your plan left")
     );
-    assert_eq!(balance_line(3_120_000, Claimed), "$3.12 of publik balance");
-    assert_eq!(balance_line(2_100, Claimed), "$0.0021 of publik balance");
     assert_eq!(
-        balance_line(0, Anonymous),
-        "$0.00 · link this computer for $0.05 of free use"
+        use_line(None, Some(40)).as_deref(),
+        Some("40% prepaid left")
     );
-    assert_eq!(balance_line(0, Claimed), "$0.00 of publik balance");
-    assert_eq!(balance_line(-5_000, Claimed), "$0.00 of publik balance");
     assert_eq!(
-        balance_line(-1, Anonymous),
-        "$0.00 · link this computer for $0.05 of free use"
+        use_line(Some(823), Some(40)).as_deref(),
+        Some("82% of your plan left · 40% prepaid left")
     );
-    assert_eq!(balance_line(50_000, Anonymous), "$0.05 of publik balance");
+    assert_eq!(use_line(None, None), None);
+    // Rounded down, and never above 100.
+    assert_eq!(
+        use_line(Some(9), None).as_deref(),
+        Some("0% of your plan left")
+    );
+    assert_eq!(
+        use_line(Some(1000), Some(100)).as_deref(),
+        Some("100% of your plan left · 100% prepaid left")
+    );
+    assert_eq!(
+        use_line(Some(5000), Some(250)).as_deref(),
+        Some("100% of your plan left · 100% prepaid left")
+    );
 }
 
 #[test]
-fn dollars_round_down_in_integer_arithmetic() {
-    assert_eq!(dollars(10_000), "$0.01");
-    assert_eq!(dollars(19_999), "$0.01");
-    assert_eq!(dollars(9_999), "$0.0099");
-    assert_eq!(dollars(210), "$0.0002");
-    assert_eq!(dollars(1_250_000_000), "$1,250.00");
-    assert_eq!(dollars(100_000_000), "$100.00");
-    assert_eq!(dollars(1_234_567_890_000), "$1,234,567.89");
-    assert_eq!(dollars(0), "$0.0000");
+fn the_endpoints_are_publiks_and_their_paths_follow_the_prefix() {
+    assert_eq!(INSTALLS_ENDPOINT, "/api/v1/installs");
+    assert_eq!(TELEMETRY_ENDPOINT, "/api/v1/telemetry");
+    assert_eq!(INSTALLS_PATH, "/installs");
+    assert_eq!(REVOKE_PATH, "/installs/revoke");
+    assert_eq!(WALLET_PATH, "/wallet");
+    assert_eq!(
+        DEFAULT_BASE_URL,
+        format!("https://publikhq.com{API_PREFIX}")
+    );
+    assert_eq!(
+        TELEMETRY_URL,
+        format!("https://publikhq.com{TELEMETRY_ENDPOINT}")
+    );
+    assert_eq!(UsageEvent::AppOpened.as_str(), "app_opened");
+    assert_eq!(UsageEvent::ActiveSession.as_str(), "active_session");
+    assert_eq!(USAGE_INTERVAL, Duration::from_secs(1800));
+    assert_eq!(USAGE_TIMEOUT, Duration::from_secs(5));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -688,10 +705,10 @@ async fn search_errors_are_one_request_each() {
         (
             402,
             credit,
-            SearchError::NeedsCredit {
-                message: "Add a plan or pack.".into(),
-                top_up_url: Some("https://publikhq.com/wallet/add".into()),
-            },
+            SearchError::needs_credit(
+                "Add a plan or pack.",
+                Some("https://publikhq.com/wallet/add".into()),
+            ),
         ),
         (502, json!({}), SearchError::ProviderFailed),
         (504, json!({}), SearchError::ProviderFailed),
@@ -745,8 +762,8 @@ fn service(chat: Option<ChatChoice>, entries: Vec<FakeEntry>, token: Option<&str
 }
 
 #[tokio::test]
-async fn connect_gives_the_first_run_card_and_chooses_publik() {
-    for (balance, run_pending) in [(0, false), (50_000, true)] {
+async fn connect_without_a_credential_provisions_and_chooses_publik() {
+    for balance in [0, 50_000] {
         let s = service(
             None,
             vec![FakeEntry::reply(
@@ -757,15 +774,13 @@ async fn connect_gives_the_first_run_card_and_chooses_publik() {
             Some(TOKEN),
         );
         let outcome = s.service.connect().await.unwrap();
-        assert_eq!(outcome.run_pending, run_pending);
-        assert_eq!(
-            outcome.balance_line,
-            balance_line(balance, ClaimState::Anonymous)
-        );
+        // The pending action runs at once, whatever the balance: no first-run card.
+        assert!(outcome.run_pending);
+        assert_eq!(outcome.use_line, None);
         assert_eq!(outcome.cost_sentence, "A rewrite costs about $0.002.");
         assert_eq!(outcome.claim_url, "https://publikhq.com/claim/abc");
         assert_eq!(outcome.claim_state, ClaimState::Anonymous);
-        assert_eq!(outcome.status.balance_micros, balance);
+        assert_eq!(outcome.status.claim_state, ClaimState::Anonymous);
         assert_eq!(
             s.service.settings().providers.chat,
             Some(ChatChoice::Publik)
@@ -774,6 +789,7 @@ async fn connect_gives_the_first_run_card_and_chooses_publik() {
         assert_eq!(saved.providers.chat, Some(ChatChoice::Publik));
         let shown = serde_json::to_string(&outcome).unwrap();
         assert!(!shown.contains(KEY));
+        assert!(!shown.contains("balance"), "{shown}");
         let status_file =
             std::fs::read_to_string(s.dir.path().join("data").join("status.json")).unwrap();
         assert!(!status_file.contains(KEY));
@@ -782,6 +798,34 @@ async fn connect_gives_the_first_run_card_and_chooses_publik() {
     let s = service(None, Vec::new(), None);
     assert_eq!(s.service.connect().await.unwrap_err(), AiError::NoAppToken);
     assert!(s.fake.requests_seen().is_empty());
+}
+
+#[tokio::test]
+async fn connect_with_a_credential_sends_nothing_unless_publik_disconnected_it() {
+    let s = service(None, Vec::new(), None);
+    kept_credential(s.dir.path(), Some(KEY));
+    let outcome = s.service.connect().await.unwrap();
+    assert!(outcome.run_pending);
+    assert_eq!(
+        s.service.settings().providers.chat,
+        Some(ChatChoice::Publik)
+    );
+    assert!(s.fake.requests_seen().is_empty());
+    // After publik API disconnected this computer, Continue (Reconnect) provisions again under
+    // the kept install id.
+    let s = service(
+        None,
+        vec![FakeEntry::reply(
+            &installs(KEPT_ID),
+            201,
+            created(KEPT_ID, 0),
+        )],
+        Some(TOKEN),
+    );
+    kept_credential(s.dir.path(), Some(KEY));
+    s.service.status().note_error(&AiError::Disconnected);
+    s.service.connect().await.unwrap();
+    assert_eq!(s.fake.requests_seen().len(), 1);
 }
 
 fn wallet_entry() -> FakeEntry {
@@ -834,7 +878,7 @@ async fn provider_status_and_links() {
     let empty = s.service.provider_status();
     assert_eq!(empty.chat, Some(ChatChoice::Publik));
     assert_eq!(empty.publik, None);
-    assert_eq!(empty.balance_line, None);
+    assert_eq!(empty.use_line, None);
     assert_eq!(
         s.service.account_link(LinkKind::TopUp),
         Err(LinkError::NoLink)
@@ -846,11 +890,12 @@ async fn provider_status_and_links() {
     kept_credential(s.dir.path(), Some(KEY));
     s.service.refresh().await.unwrap();
     let status = s.service.provider_status();
-    assert_eq!(
-        status.balance_line.as_deref(),
-        Some("$3.12 of publik balance")
-    );
-    assert!(!serde_json::to_string(&status).unwrap().contains(KEY));
+    // The wallet gave no share: no use line, and the balance never reaches the interface.
+    assert_eq!(status.use_line, None);
+    let shown = serde_json::to_string(&status).unwrap();
+    assert!(!shown.contains(KEY));
+    assert!(!shown.contains("3120000"), "{shown}");
+    assert_eq!(status.publik.unwrap().claim_state, ClaimState::Claimed);
     assert_eq!(
         s.service.account_link(LinkKind::Claim).unwrap(),
         "https://publikhq.com/claim/old"
@@ -863,14 +908,22 @@ async fn provider_status_and_links() {
         s.service.account_link(LinkKind::TopUp),
         Err(LinkError::NoLink)
     );
-    s.service.status().note_error(&AiError::NeedsCredit {
-        message: "m".into(),
-        top_up_url: Some("https://publikhq.com/claim/abc".into()),
-    });
+    s.service.status().note_error(&AiError::needs_credit(
+        "m",
+        Some("https://publikhq.com/claim/abc".into()),
+    ));
     assert_eq!(
         s.service.account_link(LinkKind::TopUp).unwrap(),
         "https://publikhq.com/claim/abc"
     );
+    // A 402 without a plan page has no plan address.
+    assert_eq!(
+        s.service.account_link(LinkKind::Plan),
+        Err(LinkError::NoLink)
+    );
+    let credit = s.service.provider_status().credit.unwrap();
+    assert_eq!(credit["kind"], "NeedsCredit");
+    assert_eq!(credit["top_up_url"], "https://publikhq.com/claim/abc");
     assert_eq!(
         LinkError::CouldNotOpen.to_string(),
         "Redpen could not open your browser."
@@ -1017,4 +1070,428 @@ async fn charges_from_the_headers_add_up_in_usage_daily() {
     let current = status.current().unwrap();
     assert_eq!(current.last_charge_micros, Some(180));
     assert_eq!(current.balance_micros, 3_120_000);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Module 11: the sign-in window's addresses, the plan page, usage counting.
+
+#[test]
+fn the_sign_in_window_shows_only_https_or_this_computer_in_tests() {
+    let embed = "https://publikhq.com/embed/sign-in/abc";
+    assert!(openable_embed_url(embed, BASE));
+    assert!(openable_embed_url("HTTPS://publikhq.com/embed/x", BASE));
+    for refused in [
+        "http://publikhq.com/embed/sign-in/abc",
+        "file:///etc/passwd",
+        "javascript:alert(1)",
+        "redpen://embed",
+        "https://",
+        "https://publikhq.com/a b",
+        "",
+    ] {
+        assert!(!openable_embed_url(refused, BASE), "{refused}");
+    }
+    // http only on this computer, and only while the API is there too.
+    assert!(openable_embed_url(
+        "http://127.0.0.1:8080/embed/sign-in/a",
+        "http://127.0.0.1:8080/api/v1"
+    ));
+    assert!(!openable_embed_url(
+        "http://127.0.0.1:8080/embed/sign-in/a",
+        BASE
+    ));
+    assert!(!openable_embed_url(
+        "http://example.com/embed",
+        "http://127.0.0.1:8080/api/v1"
+    ));
+}
+
+#[test]
+fn the_sign_in_is_done_at_embed_done_on_the_same_host() {
+    let embed = "https://publikhq.com/embed/sign-in/abc";
+    assert!(sign_in_done("https://publikhq.com/embed/done", embed));
+    assert!(sign_in_done("https://publikhq.com/embed/done?ok=1", embed));
+    assert!(sign_in_done(
+        "https://PUBLIKHQ.com/embed/done/claimed#top",
+        embed
+    ));
+    for not_done in [
+        "https://publikhq.com/embed/sign-in/abc",
+        "https://publikhq.com/embeds/done",
+        "https://publikhq.com/x/embed/done",
+        "https://evil.example/embed/done",
+        "https://publikhq.com.evil.example/embed/done",
+        "https://publikhq.com?/embed/done",
+        "not a url",
+    ] {
+        assert!(!sign_in_done(not_done, embed), "{not_done}");
+    }
+}
+
+#[test]
+fn addresses_are_read_at_the_top_or_under_wallet() {
+    assert_eq!(
+        embed_url_in(&json!({"embed_url": " https://publikhq.com/embed/a "})).as_deref(),
+        Some("https://publikhq.com/embed/a")
+    );
+    assert_eq!(
+        embed_url_in(&json!({"wallet": {"embed_url": "https://publikhq.com/embed/b"}})).as_deref(),
+        Some("https://publikhq.com/embed/b")
+    );
+    assert_eq!(embed_url_in(&json!({"embed_url": ""})), None);
+    assert_eq!(
+        plan_embed_url_in(&json!({"plan_embed_url": "https://publikhq.com/embed/plan/c"}))
+            .as_deref(),
+        Some("https://publikhq.com/embed/plan/c")
+    );
+    assert_eq!(
+        plan_embed_url_in(&json!({"plan_embed_url": "http://publikhq.com/embed/plan/c"})),
+        None
+    );
+}
+
+fn plan_402(plan: Option<&str>) -> AiError {
+    AiError::NeedsCredit {
+        message: "Your plan is used up.".into(),
+        top_up_url: Some("https://publikhq.com/wallet/add".into()),
+        plan_embed_url: plan.map(str::to_string),
+        embed_url: None,
+        why: None,
+        features: Vec::new(),
+    }
+}
+
+fn wallet_with(body: Value) -> FakeEntry {
+    FakeEntry::reply(&HttpRequest::get(format!("{BASE}/wallet")), 200, body)
+}
+
+#[tokio::test]
+async fn get_a_plan_uses_the_402s_page_then_a_fresh_wallet_then_the_link() {
+    // A fresh 402 with a plan page: shown in the window, nothing sent.
+    let s = service(Some(ChatChoice::Publik), Vec::new(), None);
+    kept_credential(s.dir.path(), Some(KEY));
+    s.service
+        .status()
+        .note_error(&plan_402(Some("https://publikhq.com/embed/plan/a")));
+    assert_eq!(
+        s.service.plan_target().await,
+        Ok(PlanTarget::Window(
+            "https://publikhq.com/embed/plan/a".into()
+        ))
+    );
+    assert!(s.fake.requests_seen().is_empty());
+
+    // Without a plan page: GET /wallet first, and its plan_embed_url.
+    let fresh = wallet_with(json!({"claim_state": "claimed",
+        "plan_embed_url": "https://publikhq.com/embed/plan/fresh"}));
+    let s = service(Some(ChatChoice::Publik), vec![fresh], None);
+    kept_credential(s.dir.path(), Some(KEY));
+    s.service.status().note_error(&plan_402(None));
+    assert_eq!(
+        s.service.plan_target().await,
+        Ok(PlanTarget::Window(
+            "https://publikhq.com/embed/plan/fresh".into()
+        ))
+    );
+    assert_eq!(s.fake.requests_seen().len(), 1);
+
+    // Neither: the 402's single link, in the browser.
+    let bare = wallet_with(json!({"claim_state": "claimed"}));
+    let s = service(Some(ChatChoice::Publik), vec![bare], None);
+    kept_credential(s.dir.path(), Some(KEY));
+    s.service.status().note_error(&plan_402(None));
+    assert_eq!(
+        s.service.plan_target().await,
+        Ok(PlanTarget::Browser(
+            "https://publikhq.com/wallet/add".into()
+        ))
+    );
+}
+
+#[tokio::test]
+async fn an_old_plan_page_is_not_used() {
+    let dir = tempfile::tempdir().unwrap();
+    let clock = Arc::new(FakeClock::at(NOW));
+    let status = Arc::new(StatusStore::new(&dir.path().join("data"), clock.clone()));
+    let fresh = wallet_with(json!({"claim_state": "claimed",
+        "plan_embed_url": "https://publikhq.com/embed/plan/fresh"}));
+    let fake = Arc::new(FakeTransport::scripted(vec![fresh]));
+    let service = PublikService::new(
+        fake.clone(),
+        options(dir.path(), None),
+        dir.path().join("config"),
+        Arc::new(RwLock::new(Settings::default())),
+        status.clone(),
+    );
+    kept_credential(dir.path(), Some(KEY));
+    status.note_error(&plan_402(Some("https://publikhq.com/embed/plan/old")));
+    clock.advance(Duration::from_secs(31 * 60));
+    assert_eq!(
+        service.plan_target().await,
+        Ok(PlanTarget::Window(
+            "https://publikhq.com/embed/plan/fresh".into()
+        ))
+    );
+    assert_eq!(fake.requests_seen().len(), 1);
+}
+
+/// An environment holding exactly `pairs`.
+fn env_with(pairs: Vec<(&'static str, &'static str)>) -> impl Fn(&str) -> Option<String> {
+    move |name| {
+        pairs
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, v)| v.to_string())
+    }
+}
+
+#[test]
+fn the_environment_turns_usage_counting_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let consent = consent_path(dir.path());
+    for (pairs, switch) in [
+        (vec![], UsageSwitch::On),
+        (vec![("DO_NOT_TRACK", "1")], UsageSwitch::OffByEnvironment),
+        (vec![("DO_NOT_TRACK", "yes")], UsageSwitch::OffByEnvironment),
+        (vec![("DO_NOT_TRACK", "0")], UsageSwitch::On),
+        (vec![("DO_NOT_TRACK", "false")], UsageSwitch::On),
+        (vec![("DO_NOT_TRACK", "")], UsageSwitch::On),
+        (
+            vec![("PUBLIK_TELEMETRY", "off")],
+            UsageSwitch::OffByEnvironment,
+        ),
+        (
+            vec![("PUBLIK_TELEMETRY", "0")],
+            UsageSwitch::OffByEnvironment,
+        ),
+        (
+            vec![("PUBLIK_TELEMETRY", "FALSE")],
+            UsageSwitch::OffByEnvironment,
+        ),
+        (vec![("PUBLIK_TELEMETRY", "1")], UsageSwitch::On),
+    ] {
+        let shown = format!("{pairs:?}");
+        assert_eq!(usage_switch(&env_with(pairs), &consent), switch, "{shown}");
+    }
+}
+
+#[test]
+fn the_setting_is_usage_in_consent_json_and_keeps_other_keys() {
+    let dir = tempfile::tempdir().unwrap();
+    let consent = consent_path(dir.path());
+    std::fs::write(&consent, r#"{"other_app": {"x": 1}, "usage": true}"#).unwrap();
+    set_usage_setting(&consent, false).unwrap();
+    let written: Value = serde_json::from_str(&std::fs::read_to_string(&consent).unwrap()).unwrap();
+    assert_eq!(written, json!({"other_app": {"x": 1}, "usage": false}));
+    assert_eq!(usage_switch(&no_env, &consent), UsageSwitch::OffBySetting);
+    set_usage_setting(&consent, true).unwrap();
+    assert_eq!(usage_switch(&no_env, &consent), UsageSwitch::On);
+    // Created when missing.
+    let fresh = consent_path(&dir.path().join("new"));
+    set_usage_setting(&fresh, false).unwrap();
+    assert_eq!(usage_switch(&no_env, &fresh), UsageSwitch::OffBySetting);
+    // The environment wins over the file.
+    assert_eq!(
+        usage_switch(&env_with(vec![("DO_NOT_TRACK", "1")]), &fresh),
+        UsageSwitch::OffByEnvironment
+    );
+}
+
+fn upper_id() -> String {
+    "ABCDEF01-2345-4678-9ABC-DEF012345678".into()
+}
+
+#[test]
+fn the_shared_install_id_is_read_made_or_used_for_this_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = telemetry_path(dir.path());
+    // Missing: made, lower case, with its time.
+    let id = telemetry_install_id(&path, upper_id, "2026-12-07T09:30:00Z");
+    assert_eq!(id, "abcdef01-2345-4678-9abc-def012345678");
+    let written: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(
+        written,
+        json!({"install_id": id, "created_at": "2026-12-07T09:30:00Z"})
+    );
+    // Present: used as it is, lower-cased.
+    std::fs::write(
+        &path,
+        r#"{"install_id": "5F0C8A52-6E0B-4C55-9A3E-2A3F1D9B7C11"}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        telemetry_install_id(&path, counting_id, "x"),
+        "5f0c8a52-6e0b-4c55-9a3e-2a3f1d9b7c11"
+    );
+    // Garbage: an id for this run, and the file left alone.
+    std::fs::write(&path, "not json").unwrap();
+    NEXT_ID.with(|n| n.set(0));
+    assert_eq!(telemetry_install_id(&path, counting_id, "x"), fresh_id(1));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "not json");
+    std::fs::write(&path, r#"{"install_id": "not-a-uuid"}"#).unwrap();
+    assert_eq!(telemetry_install_id(&path, counting_id, "x"), fresh_id(2));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let other = telemetry_path(&dir.path().join("unix"));
+        telemetry_install_id(&other, upper_id, "x");
+        let mode = std::fs::metadata(&other).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+}
+
+#[test]
+fn created_at_is_rfc_3339_in_utc() {
+    // 2026-09-21T14:13:20Z (tests/cases/02-provider-layer/REFERENCE.md).
+    assert_eq!(rfc3339_utc(NOW), "2026-09-21T14:13:20Z");
+    assert_eq!(rfc3339_utc(0), "1970-01-01T00:00:00Z");
+}
+
+#[test]
+fn a_usage_body_has_exactly_the_guides_fields() {
+    let body = usage_body(KEPT_ID, UsageEvent::AppOpened, "windows", Some("x64"));
+    assert_eq!(
+        body,
+        json!({"v": 1, "app": "redpen", "install_id": KEPT_ID, "event": "app_opened",
+               "app_version": env!("CARGO_PKG_VERSION"), "os": "windows", "arch": "x64"})
+    );
+    let other = usage_body(KEPT_ID, UsageEvent::ActiveSession, "linux", None);
+    assert_eq!(other.as_object().unwrap().len(), 6);
+    assert!(other.get("arch").is_none());
+    assert_eq!(usage_arch_for("x86_64"), Some("x64"));
+    assert_eq!(usage_arch_for("aarch64"), Some("arm64"));
+    assert_eq!(usage_arch_for("riscv64"), None);
+    assert_eq!(usage_os(), if cfg!(windows) { "windows" } else { "linux" });
+}
+
+#[test]
+fn the_telemetry_address_can_move_only_to_https_or_this_computer() {
+    assert_eq!(telemetry_url_from(&no_env), TELEMETRY_URL);
+    let https = "https://telemetry.example/api/v1/telemetry";
+    assert_eq!(
+        telemetry_url_from(&env_with(vec![("PUBLIK_TELEMETRY_URL", https)])),
+        https
+    );
+    let local = "http://127.0.0.1:9000/api/v1/telemetry";
+    assert_eq!(
+        telemetry_url_from(&env_with(vec![("PUBLIK_TELEMETRY_URL", local)])),
+        local
+    );
+    let plain = "http://telemetry.example/api/v1/telemetry";
+    assert_eq!(
+        telemetry_url_from(&env_with(vec![("PUBLIK_TELEMETRY_URL", plain)])),
+        TELEMETRY_URL
+    );
+}
+
+#[test]
+fn the_debug_line_says_the_event_and_the_answer() {
+    assert_eq!(
+        usage_debug_line(UsageEvent::AppOpened, Some(204)),
+        "publik-telemetry: app_opened -> 204"
+    );
+    assert_eq!(
+        usage_debug_line(UsageEvent::ActiveSession, None),
+        "publik-telemetry: active_session -> failed"
+    );
+}
+
+fn telemetry_request(id: &str, event: UsageEvent) -> HttpRequest {
+    HttpRequest::post_json(
+        TELEMETRY_URL,
+        usage_body(id, event, usage_os(), Some("x64")),
+    )
+}
+
+fn counter(
+    dir: &Path,
+    entries: Vec<FakeEntry>,
+) -> (Arc<FakeTransport>, Arc<FakeSleeper>, UsageCounter) {
+    let fake = Arc::new(FakeTransport::scripted(entries));
+    let sleeper = Arc::new(FakeSleeper::new());
+    let mut o = options(dir, Some(TOKEN));
+    o.new_install_id = upper_id;
+    let counter = UsageCounter::new(
+        fake.clone(),
+        sleeper.clone(),
+        Arc::new(FakeClock::at(NOW)),
+        o,
+        Some(dir.join("publik")),
+    )
+    .with_arch("x86_64");
+    (fake, sleeper, counter)
+}
+
+fn event_of(req: &HttpRequest) -> String {
+    match &req.body {
+        Body::Json(b) => b["event"].as_str().unwrap_or_default().to_string(),
+        Body::Empty => String::new(),
+    }
+}
+
+#[tokio::test]
+async fn usage_counting_sends_app_opened_then_one_active_session_per_half_hour() {
+    let dir = tempfile::tempdir().unwrap();
+    let id = "abcdef01-2345-4678-9abc-def012345678";
+    let (fake, sleeper, counter) = counter(
+        dir.path(),
+        vec![
+            FakeEntry::reply(
+                &telemetry_request(id, UsageEvent::AppOpened),
+                204,
+                Value::Null,
+            ),
+            FakeEntry::reply(
+                &telemetry_request(id, UsageEvent::ActiveSession),
+                400,
+                json!({}),
+            ),
+        ],
+    );
+    kept_credential(dir.path(), Some(KEY));
+    counter.keep_counting(Some(3), &|| true).await;
+    let seen = fake.requests_seen();
+    let events: Vec<String> = seen.iter().map(event_of).collect();
+    assert_eq!(
+        events,
+        [
+            "app_opened",
+            "active_session",
+            "active_session",
+            "active_session"
+        ]
+    );
+    assert_eq!(sleeper.sleeps(), vec![USAGE_INTERVAL; 3]);
+    for req in &seen {
+        assert_eq!(req.url, TELEMETRY_URL);
+        assert_eq!(req.timeout, USAGE_TIMEOUT);
+        let auth: Vec<_> = req
+            .headers
+            .iter()
+            .filter(|(n, _)| n.eq_ignore_ascii_case("authorization"))
+            .collect();
+        assert_eq!(auth.len(), 1);
+        assert!(auth[0].1.is_secret());
+        assert_eq!(auth[0].1.expose(), format!("Bearer {KEY}"));
+    }
+    // The shared id was made once.
+    assert!(telemetry_path(&dir.path().join("publik")).exists());
+}
+
+#[tokio::test]
+async fn off_or_signed_out_means_no_request_and_no_telemetry_json() {
+    let dir = tempfile::tempdir().unwrap();
+    let (fake, _sleeper, counter) = counter(dir.path(), Vec::new());
+    let consent = consent_path(&dir.path().join("publik"));
+    set_usage_setting(&consent, false).unwrap();
+    assert_eq!(counter.send(UsageEvent::AppOpened).await, None);
+    counter.keep_counting(Some(2), &|| true).await;
+    assert!(fake.requests_seen().is_empty());
+    assert!(!telemetry_path(&dir.path().join("publik")).exists());
+    // On again, but signed out: nothing either.
+    set_usage_setting(&consent, true).unwrap();
+    counter.keep_counting(Some(2), &|| false).await;
+    assert!(fake.requests_seen().is_empty());
+    assert!(counter.shown());
+    assert_eq!(counter.switch(), UsageSwitch::On);
 }

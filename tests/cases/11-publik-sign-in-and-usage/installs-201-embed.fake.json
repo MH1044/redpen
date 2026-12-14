@@ -1,0 +1,29 @@
+{
+  "about": "POST /installs, 201: a new key for a new install, not yet signed in, with the embed_url the gate's sign-in window shows when GET /wallet gives none (docs/modules/11-publik-sign-in-and-usage.md, Scope 1 and 3; skills/api.md step 3). The rest is module 03's 201 (tests/cases/03-publik/installs-201.fake.json). Every value is invented.",
+  "status": 201,
+  "headers": {},
+  "body": {
+    "key": "pk_live_a",
+    "key_id": "key_fake_1101",
+    "base_url": "https://publikhq.com/api/v1",
+    "install_id": "5f0c8a52-6e0b-4c55-9a3e-2a3f1d9b7c11",
+    "claim_url": "https://publikhq.com/claim/fake-claim-token",
+    "claim_state": "anonymous",
+    "embed_url": "https://publikhq.com/embed/sign-in/fake-installs-ticket",
+    "balance_micros": 0,
+    "add_credit_url": "https://publikhq.com/account/add-credit",
+    "cost_sentence": "A typical rewrite costs less than one cent, paid from this computer's publik balance.",
+    "wallet": {
+      "balance_micros": 0,
+      "add_credit_url": "https://publikhq.com/account/add-credit",
+      "top_up_url": "https://publikhq.com/claim/fake-claim-token",
+      "claim_state": "anonymous",
+      "embed_url": "https://publikhq.com/embed/sign-in/fake-installs-ticket"
+    },
+    "disclosure": {
+      "version": 1,
+      "cost": "A typical rewrite costs less than one cent, paid from this computer's publik balance.",
+      "data_path": "Requests go through publik's servers to the AI provider."
+    }
+  }
+}

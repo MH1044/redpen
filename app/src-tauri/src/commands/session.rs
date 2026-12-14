@@ -4,10 +4,14 @@
 //! [`redpen_core::flow::Sessions`], and what the check shortcut does ([`on_check_shortcut`]):
 //! capture, Harper, then `popup://open`.
 //!
-//! Two errors carry what the popup needs to offer its one way out, so the web view never asks
-//! for it separately: `NeedsConsent` carries the consent view's strings (`consent`), and
-//! `NeedsCredit` the claim state (`claim_state`), which names the link ("Sign in with publik"
-//! while anonymous, "Add a plan or pack" once claimed). Neither carries a key.
+//! Two errors carry what the popup needs to offer its way out, so the web view never asks for
+//! it separately: `NeedsConsent` carries the consent view's strings (`consent`), and
+//! `NeedsCredit` the claim state (`claim_state`) besides the 402's own fields (the plan offer of
+//! module 11, or the one link). Neither carries a key.
+//!
+//! A rewrite's result reaches the popup with the use line and without what publik API charged:
+//! no amount of money derived from publik appears in any window (module 11, Scope 10). The
+//! charge still goes into `usage_daily`.
 
 use std::sync::atomic::Ordering;
 
@@ -22,16 +26,24 @@ use tauri::{AppHandle, Manager, Runtime, State};
 
 use super::CommandError;
 use crate::AppState;
-use crate::publik::{balance_line, consent_info};
+use crate::publik::consent_info;
 use crate::windows;
 
-/// What `rewrite` returns: the result, and on publik API the balance line after the call (from
-/// the status its headers updated).
+/// What `rewrite` returns: the result, and on publik API the use line after the call. The
+/// charge is left out (`charge_micros` is always null here).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RewriteView {
     #[serde(flatten)]
     pub result: RewriteResult,
-    pub balance_line: Option<String>,
+    pub use_line: Option<String>,
+}
+
+impl RewriteView {
+    /// The view of `result` with `use_line`, without the charge.
+    pub fn new(mut result: RewriteResult, use_line: Option<String>) -> Self {
+        result.charge_micros = None;
+        Self { result, use_line }
+    }
 }
 
 /// What `accept` returns: what was done with the text, and on a desktop where Redpen cannot
@@ -127,14 +139,11 @@ pub async fn rewrite(
         )
         .await
         .map_err(|e| error(&state, &e))?;
-    let balance_line = (result.provider == ProviderKind::Publik)
+    let use_line = (result.provider == ProviderKind::Publik)
         .then(|| state.publik.status().current())
         .flatten()
-        .map(|s| balance_line(s.balance_micros, s.claim_state));
-    Ok(RewriteView {
-        result,
-        balance_line,
-    })
+        .and_then(|s| s.use_line());
+    Ok(RewriteView::new(result, use_line))
 }
 
 /// Accept: the popup steps aside, the text is typed into the window the selection came from,
@@ -294,16 +303,34 @@ mod tests {
     }
 
     #[test]
-    fn needs_credit_carries_the_claim_state_and_one_link() {
+    fn needs_credit_carries_the_claim_state_and_its_offer() {
         let e = session_error(
-            &SessionError::from(AiError::NeedsCredit {
-                message: "Your publik balance is $0.00.".into(),
-                top_up_url: Some("https://publikhq.com/claim/abc".into()),
-            }),
+            &SessionError::from(AiError::needs_credit(
+                "Your plan is used up.",
+                Some("https://publikhq.com/claim/abc".into()),
+            )),
             ClaimState::Claimed,
         );
         assert_eq!(e.0["claim_state"], "claimed");
         assert_eq!(e.0["top_up_url"], "https://publikhq.com/claim/abc");
+        assert!(e.0.get("plan_embed_url").is_none());
+        let plan = session_error(
+            &SessionError::from(AiError::NeedsCredit {
+                message: "m".into(),
+                top_up_url: None,
+                plan_embed_url: Some("https://publikhq.com/embed/plan/a".into()),
+                embed_url: None,
+                why: Some("w".into()),
+                features: vec!["f".into()],
+            }),
+            ClaimState::Claimed,
+        );
+        assert_eq!(
+            plan.0["plan_embed_url"],
+            "https://publikhq.com/embed/plan/a"
+        );
+        assert_eq!(plan.0["why"], "w");
+        assert_eq!(plan.0["features"], json!(["f"]));
         let other = session_error(&SessionError::from(AiError::Offline), ClaimState::Claimed);
         assert!(other.0.get("claim_state").is_none());
         assert!(other.0.get("consent").is_none());
@@ -320,9 +347,9 @@ mod tests {
     }
 
     #[test]
-    fn a_rewrite_view_is_the_result_and_the_balance_line() {
-        let view = RewriteView {
-            result: RewriteResult {
+    fn a_rewrite_view_is_the_result_and_the_use_line_without_the_charge() {
+        let view = RewriteView::new(
+            RewriteResult {
                 result_id: "r1".into(),
                 text: "Hi.".into(),
                 diff: Vec::new(),
@@ -335,14 +362,15 @@ mod tests {
                 provider_line: "publik-fast".into(),
                 charge_micros: Some(210),
             },
-            balance_line: Some("$3.12 of publik balance".into()),
-        };
+            Some("82% of your plan left".into()),
+        );
         let v = serde_json::to_value(&view).unwrap();
         assert_eq!(v["result_id"], "r1");
         assert_eq!(v["provider_line"], "publik-fast");
         assert_eq!(v["style"], "business");
-        assert_eq!(v["charge_micros"], 210);
-        assert_eq!(v["balance_line"], "$3.12 of publik balance");
+        assert_eq!(v["charge_micros"], Value::Null);
+        assert_eq!(v["use_line"], "82% of your plan left");
+        assert!(v.get("balance_line").is_none());
     }
 
     #[test]

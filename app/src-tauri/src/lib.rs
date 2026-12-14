@@ -23,9 +23,16 @@
 //! - Module 10: start at sign-in ([`autostart`], opt-in), the update check ([`updates`]: one
 //!   request at start and every 24 hours, never in a development build or a smoke run) with
 //!   its tray item, and the About screen's list ([`commands::about`]).
+//! - Module 11 (ADR-0011): in a build with an app token and outside `--smoke`, Redpen opens with
+//!   Sign in with publik ([`gate`]) before any window of its own and before the shortcut
+//!   registers, with the tray's signed-out menu; once the gate passes, start-up goes on as
+//!   before ([`gate::start_redpen`]) and usage counting starts (`publik::UsageCounter`). Sign
+//!   out returns to the gate ([`return_to_gate`]). A build without a token has no gate and
+//!   counts nothing.
 
 pub mod autostart;
 pub mod commands;
+pub mod gate;
 pub mod hotkeys;
 pub mod measure;
 pub mod proof;
@@ -38,7 +45,7 @@ pub mod windows;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Duration;
 
@@ -56,7 +63,8 @@ use commands::CommandError;
 use commands::dictionary::DictionaryService;
 use commands::plagiarism::SearchService;
 use commands::settings::SettingsService;
-use publik::{PublikOptions, PublikService, SharedSettings};
+use gate::{GATE_VIEW_EVENT, GateService, GateStep, StartUpHost};
+use publik::{PublikOptions, PublikService, PublikView, SharedSettings, UsageCounter};
 use resolver::RedpenResolver;
 use status::{PublikStatusSink, StatusStore};
 
@@ -96,6 +104,18 @@ pub struct AppState {
     pub search: Arc<SearchService>,
     /// The clock (this month's usage).
     pub clock: Arc<dyn Clock>,
+    /// Sign in with publik at start-up (module 11).
+    pub gate: Arc<GateService>,
+    /// Usage counting (module 11): the Settings switch and the events.
+    pub usage: Arc<UsageCounter>,
+    /// Whether this run has the sign-in gate: a build with an app token, outside `--smoke`.
+    pub gated: bool,
+    /// Whether Redpen is past the gate (always, in a run without one); usage counting sends
+    /// only while it is.
+    pub(crate) signed_in: Arc<AtomicBool>,
+    /// Whether what happens once per launch after start-up has happened (the welcome window,
+    /// the update check, usage counting).
+    pub(crate) started: AtomicBool,
     /// A press of the shortcut is still capturing.
     pub(crate) capturing: AtomicBool,
 }
@@ -296,13 +316,15 @@ impl Capture for NoCapture {
 }
 
 /// Builds the shared state over the production transport, with `registrar` for the hotkeys and
-/// the defaults of `platform` for settings the file does not hold.
+/// the defaults of `platform` for settings the file does not hold. `smoke`: a launch smoke run,
+/// which has no sign-in gate.
 fn app_state(
     config_dir: &Path,
     data_dir: &Path,
     registrar: Arc<dyn hotkeys::HotkeyRegistrar>,
     platform: Platform,
     autostart: Arc<dyn autostart::Autostart>,
+    smoke: bool,
 ) -> AppState {
     let transport: Arc<dyn HttpTransport> = Arc::new(production_transport());
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
@@ -360,6 +382,19 @@ fn app_state(
     .with_ai(ai.clone())
     .with_desktop(platform, accessibility_probe())
     .with_autostart(autostart);
+    let gated = !smoke && options.app_token.is_some();
+    let gate = Arc::new(GateService::new(
+        transport.clone(),
+        options.clone(),
+        status.clone(),
+    ));
+    let usage = Arc::new(UsageCounter::new(
+        transport.clone(),
+        sleeper.clone(),
+        clock.clone(),
+        options.clone(),
+        publik::publik_dir(),
+    ));
     let publik = Arc::new(PublikService::new(
         transport.clone(),
         options,
@@ -383,6 +418,11 @@ fn app_state(
         dictionary,
         search: Arc::new(search),
         clock,
+        gate,
+        usage,
+        gated,
+        signed_in: Arc::new(AtomicBool::new(!gated)),
+        started: AtomicBool::new(false),
         capturing: AtomicBool::new(false),
     }
 }
@@ -424,8 +464,191 @@ fn on_tray_item(app: &AppHandle, id: &str) {
             }
         }
         tray::UPDATE_ID => open_release_page(app),
+        tray::SIGN_IN_ID => show_gate(app),
         tray::QUIT_ID => app.exit(0),
         _ => {}
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sign in with publik (module 11).
+
+/// Shows the gate window (made again if it was closed), from a task so no event handler waits
+/// on a new window.
+fn show_gate(app: &AppHandle) {
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if windows::open_gate(&handle).is_err() {
+            tracing::warn!("the gate window could not be opened");
+        }
+    });
+}
+
+/// A run of the gate from step 1 (at start, and Retry); when it passes, Redpen starts.
+pub fn spawn_gate(app: &AppHandle) {
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let gate = handle.state::<AppState>().gate.clone();
+        if gate.run().await == Some(GateStep::Passed) {
+            pass_gate(&handle);
+        }
+    });
+}
+
+/// **Sign in with publik**: publik's sign-in page in the sign-in window, a child of the gate
+/// window. When the window has gone (it reached `/embed/done`, or the person closed it), the
+/// gate reads `GET /wallet` again.
+pub fn open_gate_sign_in(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let Some(url) = state.gate.begin_sign_in() else {
+        return;
+    };
+    let parent = app.get_webview_window(windows::GATE);
+    let handle = app.clone();
+    let on_closed = move || {
+        tauri::async_runtime::spawn(async move {
+            let gate = handle.state::<AppState>().gate.clone();
+            if gate.after_sign_in().await == Some(GateStep::Passed) {
+                pass_gate(&handle);
+            }
+        });
+    };
+    if windows::open_sign_in(
+        app,
+        &url,
+        &state.publik.base_url(),
+        parent.as_ref(),
+        on_closed,
+    )
+    .is_err()
+    {
+        tracing::warn!("the sign-in window could not be opened");
+        state.gate.sign_in_not_opened();
+    }
+}
+
+/// The gate has passed: its windows close and Redpen starts.
+fn pass_gate(app: &AppHandle) {
+    let host = DesktopStartUp(app.clone());
+    host.close_window(windows::SIGN_IN);
+    host.close_window(windows::GATE);
+    if gate::start_redpen(&host).is_err() {
+        tracing::warn!("Redpen could not start after signing in");
+    }
+}
+
+/// Sign out of publik, in a run with the gate: Redpen's windows close, the shortcut is let go
+/// of, the tray shows the signed-out menu, and the gate shows again from step 1.
+pub fn return_to_gate(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    state.signed_in.store(false, Ordering::SeqCst);
+    state.gate.signed_out();
+    state.settings.stop();
+    state.sessions.close_all();
+    if let Some(tray) = app.try_state::<TrayState>() {
+        tray.0.show_signed_out(app);
+    }
+    show_gate(app);
+    for label in [
+        windows::POPUP,
+        windows::SETTINGS,
+        windows::WELCOME,
+        windows::SIGN_IN,
+    ] {
+        windows::close_window(app, label);
+    }
+    spawn_gate(app);
+}
+
+/// Usage counting for the rest of the run: `app_opened` now, then `active_session` every 30
+/// minutes, nothing while signed out.
+fn spawn_usage_counting(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let usage = state.usage.clone();
+    let signed_in = state.signed_in.clone();
+    tauri::async_runtime::spawn(async move {
+        let now = move || signed_in.load(Ordering::SeqCst);
+        usage.keep_counting(None, &now).await;
+    });
+}
+
+/// Start-up's desktop ([`gate::StartUpHost`]): the real windows, the check shortcut, the tray.
+struct DesktopStartUp(AppHandle);
+
+impl gate::StartUpHost for DesktopStartUp {
+    fn open_window(&self, label: &str) -> Result<(), String> {
+        let app = &self.0;
+        let opened = match label {
+            windows::GATE => windows::open_gate(app),
+            windows::POPUP if app.get_webview_window(windows::POPUP).is_some() => Ok(()),
+            windows::POPUP => windows::create_popup(app).map(|_| ()),
+            windows::WELCOME => windows::open_welcome(app),
+            _ => return Err(format!("no window {label} opens at start")),
+        };
+        opened.map_err(|e| e.to_string())
+    }
+
+    fn close_window(&self, label: &str) {
+        windows::close_window(&self.0, label);
+    }
+
+    /// The check shortcut, unless Redpen was paused when it last ran. A refusal (another app
+    /// holds the combination) is shown in Settings → General.
+    fn register_shortcut(&self) {
+        let state = self.0.state::<AppState>();
+        if let Err(e) = state.settings.start() {
+            tracing::info!(error = e.kind(), "the check shortcut was not registered");
+        }
+    }
+
+    /// The full tray menu and the checker made ready; once per launch the wallet read of a
+    /// build without a token, the welcome window on the first start, the update check and
+    /// usage counting.
+    fn started(&self) {
+        let app = &self.0;
+        let state = app.state::<AppState>();
+        let smoke = app.state::<Smoke>().0;
+        let settings = state.settings.get();
+        state.signed_in.store(true, Ordering::SeqCst);
+        if state.gated
+            && let Some(tray) = app.try_state::<TrayState>()
+        {
+            let use_line = tray::use_label(state.publik.status().current().as_ref());
+            tray.0.show_signed_in(app, use_line, settings.ui.paused);
+        }
+        warm_checker(&state, settings.clone());
+        if state.started.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        if !state.gated {
+            let publik = state.publik.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Some(Err(e)) = publik.refresh_at_start().await {
+                    tracing::info!(error = e.kind(), "the start-up wallet refresh failed");
+                }
+            });
+        }
+        if !smoke && windows::shows_welcome(&settings) {
+            if self.open_window(windows::WELCOME).is_err() {
+                tracing::warn!("the welcome window could not be opened");
+            }
+            if state.settings.mark_welcomed().is_err() {
+                tracing::warn!("the welcome window could not be marked as shown");
+            }
+        }
+        if smoke {
+            arm_smoke_timeout();
+        } else {
+            // A smoke run sends nothing and changes nothing on the computer; neither does a
+            // development build, whose program is not the installed one.
+            if !cfg!(debug_assertions) {
+                state.settings.sync_autostart();
+            }
+            spawn_update_check(app);
+            if state.gated {
+                spawn_usage_counting(app);
+            }
+        }
     }
 }
 
@@ -554,6 +777,12 @@ pub fn run(mode: Mode) {
             commands::plagiarism::copy_link,
             commands::plagiarism::open_result,
             commands::about::about_info,
+            commands::gate::gate_view,
+            commands::gate::gate_sign_in,
+            commands::gate::gate_retry,
+            commands::gate::quit_app,
+            commands::settings::usage_counting_get,
+            commands::settings::usage_counting_set,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -568,58 +797,56 @@ pub fn run(mode: Mode) {
                 registrar,
                 platform,
                 autostart,
+                smoke,
             ));
             let state = app.state::<AppState>();
             let settings = state.settings.get();
 
-            windows::create_popup(&handle)?;
+            // While signed out the tray offers only Sign in with publik and Quit Redpen.
             let status = state.publik.status().clone();
-            let tray = Arc::new(tray::Tray::build(
-                &handle,
-                tray::balance_label(status.current().as_ref()),
-                settings.ui.paused,
-                on_tray_item,
-            )?);
+            let signed_in = (!state.gated).then(|| {
+                (
+                    tray::use_label(status.current().as_ref()),
+                    settings.ui.paused,
+                )
+            });
+            let tray = Arc::new(tray::Tray::build(&handle, signed_in, on_tray_item)?);
             let listener_tray = tray.clone();
             let listener_handle = handle.clone();
             status.subscribe(Box::new(move |current| {
-                listener_tray.show_balance(&listener_handle, tray::balance_label(current));
-                if listener_handle.emit(STATUS_EVENT, current).is_err() {
+                listener_tray.show_use(&listener_handle, tray::use_label(current));
+                // What a window hears: no key and no amount of money (module 11).
+                let view = current.map(PublikView::from);
+                if listener_handle.emit(STATUS_EVENT, view).is_err() {
                     tracing::warn!("the publik status event could not be sent");
                 }
             }));
             app.manage(TrayState(tray));
-
-            // The check shortcut, unless Redpen was paused when it last ran. A refusal (another
-            // app holds the combination) is shown in Settings → General.
-            if let Err(e) = state.settings.start() {
-                tracing::info!(error = e.kind(), "the check shortcut was not registered");
-            }
-            let publik = state.publik.clone();
-            tauri::async_runtime::spawn(async move {
-                if let Some(Err(e)) = publik.refresh_at_start().await {
-                    tracing::info!(error = e.kind(), "the start-up wallet refresh failed");
-                }
-            });
             let ai = state.ai.clone();
             tauri::async_runtime::spawn(async move { ai.keep_sweeping().await });
-            warm_checker(&state, settings.clone());
-            let welcome = !smoke && windows::shows_welcome(&settings);
-            if welcome {
-                windows::open_welcome(&handle)?;
-                if state.settings.mark_welcomed().is_err() {
-                    tracing::warn!("the welcome window could not be marked as shown");
-                }
-            }
-            if smoke {
-                arm_smoke_timeout();
+
+            if state.gated {
+                // Sign in with publik before any window of Redpen's own and before the
+                // shortcut registers; start-up goes on once the gate passes.
+                let gate_handle = handle.clone();
+                state.gate.subscribe(Box::new(move |view| {
+                    if gate_handle
+                        .emit_to(windows::GATE, GATE_VIEW_EVENT, view)
+                        .is_err()
+                    {
+                        tracing::warn!("the gate event could not be sent");
+                    }
+                }));
+                let gate = state.gate.clone();
+                let host = DesktopStartUp(handle.clone());
+                tauri::async_runtime::spawn(async move {
+                    if gate::start_up_with(&gate, true, &host).await.is_err() {
+                        tracing::warn!("the sign-in gate could not be shown");
+                    }
+                });
             } else {
-                // A smoke run sends nothing and changes nothing on the computer; neither does
-                // a development build, whose program is not the installed one.
-                if !cfg!(debug_assertions) {
-                    state.settings.sync_autostart();
-                }
-                spawn_update_check(&handle);
+                gate::start_redpen(&DesktopStartUp(handle.clone()))
+                    .map_err(Box::<dyn std::error::Error>::from)?;
             }
             Ok(())
         })
