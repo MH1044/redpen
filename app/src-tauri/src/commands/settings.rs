@@ -833,10 +833,11 @@ pub fn app_pause(app: AppHandle, paused: bool) -> Result<(), CommandError> {
     crate::set_paused(&app, paused).map(|_| ())
 }
 
-/// Opens Settings at a tab (and a section of Providers): from the popup's consent view and
-/// first-run card, and from the welcome window. Unknown names open General.
+/// Opens Settings at a tab (and a section of Providers): from the popup's consent view and from
+/// the welcome window. Unknown names open General. Async because it can make a window, which on
+/// Windows never loads its page when made in a synchronous command.
 #[tauri::command]
-pub fn open_settings(
+pub async fn open_settings(
     app: AppHandle,
     tab: String,
     section: Option<String>,
